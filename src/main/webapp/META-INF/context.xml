@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- DB 접속 정보. username/password는 본인 MySQL 계정으로 바꾼다 -->
+<Context>
+    <Resource name="jdbc/cardbattle"
+              auth="Container"
+              type="javax.sql.DataSource"
+              driverClassName="com.mysql.cj.jdbc.Driver"
+              url="jdbc:mysql://localhost:3306/cardbattle?serverTimezone=Asia/Seoul&amp;characterEncoding=UTF-8"
+              username="cardbattle"
+              password="change_me"
+              maxTotal="20"
+              maxIdle="5"
+              maxWaitMillis="10000"
+              validationQuery="SELECT 1"
+              testOnBorrow="true"/>
+</Context>
