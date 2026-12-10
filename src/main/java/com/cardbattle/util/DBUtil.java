@@ -25,6 +25,11 @@ public final class DBUtil {
         return getDataSource().getConnection();
     }
 
+    /** JNDI 대신 쓸 DataSource를 주입한다. Tomcat 밖에서 도는 테스트용이다. */
+    public static void setDataSource(DataSource ds) {
+        dataSource = ds;
+    }
+
     private static DataSource getDataSource() throws SQLException {
         DataSource ds = dataSource;
         if (ds == null) {

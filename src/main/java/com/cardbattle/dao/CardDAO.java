@@ -4,13 +4,15 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
- * cards 테이블 접근. 트랜잭션을 위해 Connection을 인자로 받는다.
+ * cards, deck_composition 테이블 접근. 트랜잭션을 위해 Connection을 인자로 받는다.
  */
 public class CardDAO {
 
-    /** 카드 마스터 건수를 센다. (1단계에서는 연결 확인용) */
+    /** 카드 마스터 종류 수를 센다. */
     public int countCards(Connection conn) throws SQLException {
         String sql = "SELECT COUNT(*) FROM cards";
         try (PreparedStatement ps = conn.prepareStatement(sql);
@@ -18,5 +20,29 @@ public class CardDAO {
             rs.next();
             return rs.getInt(1);
         }
+    }
+
+    /** 기본 덱의 전체 장수(deck_composition.copies 합계)를 구한다. */
+    public int sumDeckCopies(Connection conn) throws SQLException {
+        String sql = "SELECT COALESCE(SUM(copies), 0) FROM deck_composition";
+        try (PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            rs.next();
+            return rs.getInt(1);
+        }
+    }
+
+    /** 대분류(category)별 기본 덱 장수를 구한다. */
+    public Map<String, Integer> sumDeckCopiesByCategory(Connection conn) throws SQLException {
+        String sql = "SELECT c.category, SUM(d.copies) FROM deck_composition d "
+                + "JOIN cards c ON c.card_id = d.card_id GROUP BY c.category";
+        Map<String, Integer> result = new HashMap<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                result.put(rs.getString(1), rs.getInt(2));
+            }
+        }
+        return result;
     }
 }

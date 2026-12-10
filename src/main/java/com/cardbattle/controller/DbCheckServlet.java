@@ -25,7 +25,8 @@ public class DbCheckServlet extends HttpServlet {
         resp.setContentType("application/json; charset=UTF-8");
         try (Connection conn = DBUtil.getConnection()) {
             int cardCount = cardDAO.countCards(conn);
-            resp.getWriter().write("{\"db\":\"ok\",\"cards\":" + cardCount + "}");
+            int deckCount = cardDAO.sumDeckCopies(conn);
+            resp.getWriter().write("{\"db\":\"ok\",\"cards\":" + cardCount + ",\"deck\":" + deckCount + "}");
         } catch (SQLException e) {
             // 접속 정보가 응답에 섞이지 않도록 상세 내용은 서버 로그에만 남긴다
             log("DB 연결 확인 실패", e);

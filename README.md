@@ -4,17 +4,33 @@
 
 ## 로컬 실행 (1단계 환경 구성)
 
-1. MySQL에 스키마와 카드 데이터를 넣는다
-   ```
-   mysql -u root -p < sql/schema.sql
-   mysql -u root -p < sql/data.sql
-   ```
-2. 앱용 계정을 만든다 (비밀번호는 원하는 값으로)
+1. DB와 앱용 계정을 만든다 (비밀번호는 원하는 값으로)
    ```sql
+   CREATE DATABASE cardbattle DEFAULT CHARACTER SET utf8mb4 DEFAULT COLLATE utf8mb4_0900_ai_ci;
    CREATE USER 'cardbattle'@'localhost' IDENTIFIED BY 'change_me';
    GRANT ALL ON cardbattle.* TO 'cardbattle'@'localhost';
+   GRANT ALL ON cardbattle_test.* TO 'cardbattle'@'localhost';  -- 테스트 전용 DB
    ```
-3. `src/main/webapp/META-INF/context.xml`의 username/password를 2번 계정으로 맞춘다
+2. 스키마와 카드 데이터를 넣는다
+   ```
+   mysql -u root -p cardbattle < sql/schema.sql
+   mysql -u root -p cardbattle < sql/data.sql
+   ```
+   이미 1단계 구 스키마로 만든 DB가 있으면 1번·2번 대신 마이그레이션을 실행한다
+   ```
+   mysql -u root -p cardbattle < sql/migration/V2__planning_confirmed.sql
+   mysql -u root -p cardbattle < sql/data.sql
+   ```
+3. `src/main/webapp/META-INF/context.xml`의 username/password를 1번 계정으로 맞춘다
 4. MySQL 드라이버 `mysql-connector-j-8.4.0.jar`를 Tomcat의 `lib` 폴더에 복사한다
 5. `mvn package` 후 `target/cardbattle.war`를 Tomcat `webapps`에 배포한다
-6. `http://localhost:8080/cardbattle/dbcheck` 에서 `{"db":"ok","cards":7}`가 나오면 성공
+6. `http://localhost:8080/cardbattle/` 기본 페이지, `/cardbattle/dbcheck`에서 `"db":"ok"`와 카드·덱 장수 확인
+
+## 하네스 (자동 검증)
+
+```
+mvn -q clean verify
+```
+테스트는 `cardbattle_test` DB를 지우고 `sql/schema.sql`, `sql/data.sql`로 새로 만든다. 운영 DB는 건드리지 않는다.
+접속 정보가 기본값(`cardbattle` / `change_me`, localhost:3306)과 다르면 환경 변수로 바꾼다:
+`CARDBATTLE_TEST_DB_URL`(예: `jdbc:mysql://localhost:3306/`), `CARDBATTLE_TEST_DB_USER`, `CARDBATTLE_TEST_DB_PASSWORD`
