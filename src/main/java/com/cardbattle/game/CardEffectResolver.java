@@ -297,6 +297,52 @@ public class CardEffectResolver {
     }
 
     // =====================================================================
+    // 시간 초과 (9단계)
+    // =====================================================================
+
+    /**
+     * 턴 시간 초과: 현재 차례 대신 손패의 메인 카드(공격·갑옷류·치유) 중 무작위 1장을 무작위 유효 대상에게 낸다 (5.9).
+     * 마법 카드와 신의 스킬은 쓰지 않는다. 낼 메인 카드가 없으면 무작위 1장을 버리고 넘긴다.
+     * 공격이면 사람이 낸 것과 같이 막기 카드 보유 대상의 방어 선택을 거친다.
+     */
+    public void autoPlay(GameState g) throws RuleException {
+        int seat = g.getCurrentSeat();
+        requireTurn(g, seat);
+        List<CardInstance> hand = g.hand(seat);
+        g.getLogs().add(g.player(seat).getNickname() + ": 시간 초과로 자동 제출");
+        List<CardInstance> mains = hand.stream().filter(c -> CardRules.isMainCard(c.card())).toList();
+        if (mains.isEmpty()) {
+            if (hand.isEmpty()) {
+                // 덱과 버린 더미가 모두 비어 손패가 없을 때
+                endTurn(g);
+                return;
+            }
+            discardAndPass(g, seat, hand.get(random.nextInt(hand.size())).gameCardId());
+            return;
+        }
+        CardInstance main = mains.get(random.nextInt(mains.size()));
+        PlayRequest r = new PlayRequest();
+        r.setSeat(seat);
+        r.setMainCardId(main.gameCardId());
+        if (CardRules.isAttack(main.card()) && "SINGLE".equals(main.card().getTargetType())) {
+            List<Integer> targets = new ArrayList<>();
+            for (GamePlayerVO p : g.getPlayers()) {
+                if (CardRules.isAliveOther(g, seat, p.getSeatNo())) {
+                    targets.add(p.getSeatNo());
+                }
+            }
+            r.setTargetSeat(targets.get(random.nextInt(targets.size())));
+        }
+        play(g, r);
+    }
+
+    /** 방어 선택 시간 초과: 아직 고르지 않은 대상을 받기로 처리한다 (5.5-6). */
+    public void timeoutResponses(GameState g) throws RuleException {
+        g.getLogs().add("방어 선택 시간이 지나 받기로 처리합니다.");
+        takeAllWaiting(g);
+    }
+
+    // =====================================================================
     // 낼 수 있는 메인 카드가 없을 때
     // =====================================================================
 

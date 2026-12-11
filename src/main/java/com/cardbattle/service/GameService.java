@@ -39,7 +39,7 @@ import com.cardbattle.game.TurnManager;
 import com.cardbattle.util.DBUtil;
 
 /**
- * 게임 시작, 상태 조회, 카드 제출, 방어 선택. 타임아웃은 9단계에서 추가한다.
+ * 게임 시작, 상태 조회, 카드 제출, 방어 선택, 시간 초과 처리.
  * 여러 테이블을 바꾸는 작업은 하나의 트랜잭션으로 묶고, 방 행 잠금으로 중복 시작을 막는다.
  */
 public class GameService {
@@ -238,11 +238,15 @@ public class GameService {
      * 낼 수 있는 메인 카드가 하나도 없으면 고른 카드 1장을 버리고 턴을 넘긴다 (5.3).
      */
     public void playCard(long userId, long gameId, PlayCommand cmd) throws GameException, SQLException {
-        mutate(userId, gameId, (g, seat) -> {
+        mutate(gameId, userId, (g, seat, game) -> {
+            // 마감 시간 검증은 서버 시계 기준 (턴 단계에서만, 방어 선택 단계는 규칙 처리에서 거부된다)
+            if ("TURN".equals(g.getPhase()) && seat == g.getCurrentSeat() && game.getDeadlineRemainingMs() <= 0) {
+                throw new RuleException("제한 시간이 지났습니다.");
+            }
             boolean noMainCard = g.hand(seat).stream().noneMatch(c -> CardRules.isMainCard(c.card()));
             if (noMainCard && "TURN".equals(g.getPhase()) && !g.isFinished()) {
                 resolver.discardAndPass(g, seat, cmd.gameCardId());
-                return;
+                return true;
             }
             PlayRequest r = new PlayRequest();
             r.setSeat(seat);
@@ -260,28 +264,70 @@ public class GameService {
             resolver.play(g, r);
             LAST_PLAYED.put(gameId, new GameStateView.Played(main.card().getName()
                     + (magic != null ? " + " + magic.card().getName() : ""), seat, targets));
+            return true;
         });
     }
 
     /** 방어 선택 (2절 방어 선택 처리). block=false면 받기. */
     public void respond(long userId, long gameId, boolean block, Long magicGameCardId) throws GameException, SQLException {
-        mutate(userId, gameId, (g, seat) -> {
+        mutate(gameId, userId, (g, seat, game) -> {
             RespondRequest r = new RespondRequest();
             r.setSeat(seat);
             r.setBlock(block);
             r.setMagicCardId(magicGameCardId);
             resolver.respond(g, r);
+            return true;
         });
     }
 
-    /** 게임 상태를 바꾸는 처리 한 번 */
-    @FunctionalInterface
-    private interface Mutation {
-        void apply(GameState g, int seat) throws RuleException;
+    /** 마감 시간이 지난 진행 중 게임을 처리하고 처리한 게임 수를 돌려준다 (스케줄러가 1초마다 부른다). */
+    public int processExpiredGames() throws SQLException {
+        List<Long> ids;
+        try (Connection conn = DBUtil.getConnection()) {
+            ids = gameDAO.findExpiredPlayingIds(conn);
+        }
+        int processed = 0;
+        for (long gameId : ids) {
+            try {
+                if (processTimeout(gameId)) {
+                    processed++;
+                }
+            } catch (GameException e) {
+                // 그 사이 다른 요청이 먼저 처리했거나 규칙상 처리할 수 없는 상태: 다음 주기에 다시 본다
+            }
+        }
+        return processed;
     }
 
-    /** 게임별 락 → 트랜잭션 → games 행 잠금 → 읽기 → 규칙 처리 → 저장(state_version + 1) → 커밋 */
-    private void mutate(long userId, long gameId, Mutation mutation) throws GameException, SQLException {
+    /**
+     * 한 게임의 시간 초과 처리. 락을 잡은 뒤 마감 시간을 다시 확인한다 (그 사이 카드를 냈으면 처리하지 않음).
+     * TURN이면 자동 제출, RESPONSE면 아직 고르지 않은 대상을 받기로 처리한다.
+     */
+    private boolean processTimeout(long gameId) throws GameException, SQLException {
+        return mutate(gameId, null, (g, seat, game) -> {
+            if (g.isFinished() || game.getDeadlineRemainingMs() > 0) {
+                return false;
+            }
+            if ("RESPONSE".equals(g.getPhase())) {
+                resolver.timeoutResponses(g);
+            } else {
+                resolver.autoPlay(g);
+            }
+            return true;
+        });
+    }
+
+    /** 게임 상태를 바꾸는 처리 한 번. false를 돌려주면 바꾼 것이 없어 저장하지 않는다. */
+    @FunctionalInterface
+    private interface Mutation {
+        boolean apply(GameState g, int seat, GameVO game) throws RuleException;
+    }
+
+    /**
+     * 게임별 락 → 트랜잭션 → games 행 잠금 → 읽기 → 규칙 처리 → 저장(state_version + 1) → 커밋.
+     * userId가 null이면 서버가 하는 처리(시간 초과)이고 seat은 -1이다. 처리했으면 true.
+     */
+    private boolean mutate(long gameId, Long userId, Mutation mutation) throws GameException, SQLException {
         ReentrantLock lock = LOCKS.computeIfAbsent(gameId, id -> new ReentrantLock());
         lock.lock();
         Connection conn = DBUtil.getConnection();
@@ -292,18 +338,24 @@ public class GameService {
                 throw new GameException("게임이 없습니다.");
             }
             GameState g = loaded.state();
-            int seat = findMe(g.getPlayers(), userId).getSeatNo();
+            int seat = userId == null ? -1 : findMe(g.getPlayers(), userId).getSeatNo();
             if (g.isFinished()) {
                 throw new GameException("게임이 끝났습니다.");
             }
             int turnBefore = g.getTurnNo();
+            boolean changed;
             try {
-                mutation.apply(g, seat);
+                changed = mutation.apply(g, seat, loaded.game());
             } catch (RuleException e) {
                 throw new GameException(e.getMessage());
             }
+            if (!changed) {
+                conn.rollback();
+                return false;
+            }
             store.save(conn, loaded, g, turnBefore);
             conn.commit();
+            return true;
         } catch (GameException | SQLException | RuntimeException e) {
             DBUtil.rollbackQuietly(conn);
             throw e;

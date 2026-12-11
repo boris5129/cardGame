@@ -8,6 +8,8 @@ import java.sql.Statement;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 import com.cardbattle.dto.GameVO;
 
@@ -112,6 +114,19 @@ public class GameDAO {
         } else {
             ps.setLong(index, value);
         }
+    }
+
+    /** 마감 시간이 지난 진행 중 게임 id (타임아웃 스케줄러용) */
+    public List<Long> findExpiredPlayingIds(Connection conn) throws SQLException {
+        List<Long> ids = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT game_id FROM games WHERE status = 'PLAYING' AND turn_deadline <= NOW() ORDER BY game_id");
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                ids.add(rs.getLong(1));
+            }
+        }
+        return ids;
     }
 
     /** 방에서 진행 중인 게임의 id. 없으면 null. */

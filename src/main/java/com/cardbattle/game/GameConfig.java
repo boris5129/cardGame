@@ -30,6 +30,9 @@ public final class GameConfig {
 
     /** 방어 선택 제한 시간(초) */
     public static final int RESPONSE_SECONDS = 15;
+
+    /** 시간 초과 확인 주기(초) */
+    public static final int TIMEOUT_CHECK_SECONDS = 1;
     /** 실드 최대치 (시작 HP 보정을 하지 않는다) */
     public static final int SHIELD_MAX = 10;
 

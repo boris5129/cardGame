@@ -191,6 +191,7 @@ function render() {
   renderHand();
   renderLogs();
   renderRespond();
+  tick();
 }
 
 function renderSeats() {
