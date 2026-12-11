@@ -28,9 +28,37 @@ public final class GameConfig {
     /** 턴 제한 시간(초). 시간 초과 자동 처리는 9단계에서 추가한다 */
     public static final int TURN_SECONDS = 15;
 
+    /** 방어 선택 제한 시간(초) */
+    public static final int RESPONSE_SECONDS = 15;
+    /** 실드 최대치 (시작 HP 보정을 하지 않는다) */
+    public static final int SHIELD_MAX = 10;
+
+    /** 카드·신·피로 수치의 기준 시작 HP. 시작 HP가 다르면 round(수치 × 시작HP ÷ 50), 최소 1로 보정한다 */
+    public static final int SCALE_BASE_HP = 50;
+
+    /** 피로: 시작 인원 × 8턴을 넘으면 시작, 기본 피해 3(보정), 한 바퀴마다 +1(보정 안 함) */
+    public static final int FATIGUE_TURNS_PER_PLAYER = 8;
+    public static final int FATIGUE_BASE_DAMAGE = 3;
+    public static final int FATIGUE_STEP = 1;
+
+    /** 신의 스킬 수치 (시작 HP 50 기준, 5.4 표) */
+    public static final int GOD_FIRE_DAMAGE = 20;
+    public static final int GOD_WATER_HEAL = 25;
+    public static final int GOD_EARTH_SHIELD = 10;
+    public static final int GOD_WIND_DAMAGE = 8;
+    public static final int GOD_DARK_DAMAGE = 12;
+
     /** 봇 닉네임 접두어 (봇1~봇7) */
     public static final String BOT_NICKNAME_PREFIX = "봇";
 
     private GameConfig() {
+    }
+
+    /** 시작 HP 보정: round(value × startHp ÷ 50), 0은 0, 그 외는 최소 1 */
+    public static int scale(int value, int startHp) {
+        if (value <= 0) {
+            return 0;
+        }
+        return Math.max(1, (int) Math.round(value * (double) startHp / SCALE_BASE_HP));
     }
 }

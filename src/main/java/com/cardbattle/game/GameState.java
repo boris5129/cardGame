@@ -1,13 +1,16 @@
 package com.cardbattle.game;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import com.cardbattle.dto.GamePlayerVO;
 
 /**
  * 게임 상태를 메모리에 올려서 다루는 값 객체 (CLAUDE.md 2절).
- * players는 seat_no 순서이고 인덱스가 seat_no와 같다.
+ * players와 hands는 seat_no 순서이고 인덱스가 seat_no와 같다.
+ * deck은 0번이 맨 위(다음에 뽑을 카드)다. logs에는 이번 처리에서 생긴 전투 로그가 쌓인다.
  */
 public class GameState {
 
@@ -19,6 +22,16 @@ public class GameState {
     private int startHp;         // 최대 HP
     private String phase = "TURN";  // TURN 또는 RESPONSE
     private List<GamePlayerVO> players = new ArrayList<>();
+
+    private int initialPlayers;     // 시작 인원 (피로 시작 턴 계산)
+    private List<List<CardInstance>> hands = new ArrayList<>();
+    private List<CardInstance> deck = new ArrayList<>();
+    private List<CardInstance> discard = new ArrayList<>();
+    private PendingAttack pending;  // RESPONSE 단계에서 처리 대기 중인 공격
+    private Map<Integer, Response> responses = new LinkedHashMap<>();  // 좌석 → 방어 선택
+    private boolean finished;
+    private Integer winnerSeat;
+    private List<String> logs = new ArrayList<>();
 
     public long getGameId() { return gameId; }
     public void setGameId(long gameId) { this.gameId = gameId; }
@@ -36,4 +49,37 @@ public class GameState {
     public void setPhase(String phase) { this.phase = phase; }
     public List<GamePlayerVO> getPlayers() { return players; }
     public void setPlayers(List<GamePlayerVO> players) { this.players = players; }
+    public int getInitialPlayers() { return initialPlayers; }
+    public void setInitialPlayers(int initialPlayers) { this.initialPlayers = initialPlayers; }
+    public List<List<CardInstance>> getHands() { return hands; }
+    public void setHands(List<List<CardInstance>> hands) { this.hands = hands; }
+    public List<CardInstance> getDeck() { return deck; }
+    public void setDeck(List<CardInstance> deck) { this.deck = deck; }
+    public List<CardInstance> getDiscard() { return discard; }
+    public void setDiscard(List<CardInstance> discard) { this.discard = discard; }
+    public PendingAttack getPending() { return pending; }
+    public void setPending(PendingAttack pending) { this.pending = pending; }
+    public Map<Integer, Response> getResponses() { return responses; }
+    public void setResponses(Map<Integer, Response> responses) { this.responses = responses; }
+    public boolean isFinished() { return finished; }
+    public void setFinished(boolean finished) { this.finished = finished; }
+    public Integer getWinnerSeat() { return winnerSeat; }
+    public void setWinnerSeat(Integer winnerSeat) { this.winnerSeat = winnerSeat; }
+    public List<String> getLogs() { return logs; }
+    public void setLogs(List<String> logs) { this.logs = logs; }
+
+    /** 좌석의 플레이어 */
+    public GamePlayerVO player(int seat) {
+        return players.get(seat);
+    }
+
+    /** 좌석의 손패 */
+    public List<CardInstance> hand(int seat) {
+        return hands.get(seat);
+    }
+
+    /** 생존자 수 */
+    public int aliveCount() {
+        return (int) players.stream().filter(GamePlayerVO::isAlive).count();
+    }
 }

@@ -6,7 +6,7 @@ import com.cardbattle.dto.GamePlayerVO;
 
 /**
  * 턴 순서 계산 (순수 로직, DB·서블릿 의존 없음). CLAUDE.md "턴 계산 로직" 그대로다.
- * 피로 피해 계산은 7단계(카드 효과·피로)에서 추가한다.
+ * 피로 피해 계산(5.7)도 여기서 한다.
  */
 public class TurnManager {
 
@@ -48,5 +48,20 @@ public class TurnManager {
         g.setCurrentSeat(nextSeat(g));
         g.setPendingSkips(0);
         g.setTurnNo(g.getTurnNo() + 1);
+    }
+
+    /**
+     * 이번 턴 플레이어가 받을 피로 피해 (5.7). 피로 전이면 0.
+     * 시작 인원 × 8턴을 넘은 뒤부터, 보정한 기본 3 + 내림((피로 턴 수 - 1) ÷ 현재 생존자 수).
+     */
+    public int fatigueDamage(GameState g) {
+        int startTurn = g.getInitialPlayers() * GameConfig.FATIGUE_TURNS_PER_PLAYER;
+        if (g.getTurnNo() <= startTurn) {
+            return 0;
+        }
+        int fatigueTurn = g.getTurnNo() - startTurn;
+        int alive = Math.max(1, g.aliveCount());
+        return GameConfig.scale(GameConfig.FATIGUE_BASE_DAMAGE, g.getStartHp())
+                + (fatigueTurn - 1) / alive * GameConfig.FATIGUE_STEP;
     }
 }

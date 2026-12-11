@@ -8,7 +8,7 @@ import java.util.Random;
 
 /**
  * 덱 생성, 셔플, 배분 (순수 로직, DB·서블릿 의존 없음).
- * 카드는 card_id(정수)로 다룬다. 버린 더미 재셔플은 7단계(드로우 처리)에서 추가한다.
+ * 시작 덱은 card_id(정수)로 다루고, 게임 중 드로우는 GameState의 카드 인스턴스로 다룬다.
  */
 public class DeckBuilder {
 
@@ -50,5 +50,34 @@ public class DeckBuilder {
             }
         }
         return new Deal(hands, new ArrayList<>(deck.subList(index, deck.size())));
+    }
+
+    /**
+     * 좌석이 count장을 뽑는다. 덱이 비면 버린 더미를 섞어 덱으로 만든다. 둘 다 비면 거기서 멈춘다.
+     * 실제로 뽑은 장수를 돌려준다.
+     */
+    public int draw(GameState g, int seat, int count, Random random) {
+        int drawn = 0;
+        for (int i = 0; i < count; i++) {
+            if (g.getDeck().isEmpty()) {
+                if (g.getDiscard().isEmpty()) {
+                    break;
+                }
+                List<CardInstance> reshuffled = new ArrayList<>(g.getDiscard());
+                Collections.shuffle(reshuffled, random);
+                g.getDiscard().clear();
+                g.getDeck().addAll(reshuffled);
+                g.getLogs().add("덱이 비어 버린 더미를 섞어 덱으로 만들었습니다.");
+            }
+            g.hand(seat).add(g.getDeck().remove(0));
+            drawn++;
+        }
+        return drawn;
+    }
+
+    /** 손패가 handSize장이 될 때까지 뽑는다. */
+    public int drawUpTo(GameState g, int seat, int handSize, Random random) {
+        int need = handSize - g.hand(seat).size();
+        return need > 0 ? draw(g, seat, need, random) : 0;
     }
 }
