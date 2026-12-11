@@ -260,7 +260,7 @@ public class CardEffectResolver {
             }
             response.setChoice(Response.BLOCK);
             response.setMagic(magic);
-            g.getLogs().add(me.getNickname() + ": " + blockCard.card().getName() + "으로 막기"
+            g.getLogs().add(me.getNickname() + ": " + blockCard.card().getName() + "(으)로 막기"
                     + (magic != null ? " + " + magic.card().getName() : ""));
         } else {
             if (r.getMagicCardId() != null) {

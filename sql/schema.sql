@@ -79,6 +79,9 @@ CREATE TABLE games (
   turn_deadline  DATETIME NOT NULL,          -- RESPONSE 단계에서는 방어 선택 마감 시간
   pending_game_card_id BIGINT NULL,         -- RESPONSE 단계에서 처리 대기 중인 공격 카드
   pending_target_seat  TINYINT NULL,        -- 단일 공격 대상 (폭풍이면 NULL)
+  pending_magic_game_card_id BIGINT NULL,   -- RESPONSE 단계에서 공격과 함께 낸 마법 카드
+  pending_use_god      BOOLEAN NOT NULL DEFAULT FALSE, -- 함께 낸 신의 스킬 사용 여부 (방어 선택이 끝난 뒤 적용)
+  pending_god_target_seat TINYINT NULL,     -- 신의 스킬 대상 (화염·어둠)
   state_version  BIGINT NOT NULL DEFAULT 0, -- 상태가 바뀔 때마다 +1 (폴링 변경 감지)
   winner_room_player_id BIGINT NULL,
   started_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -109,6 +112,7 @@ CREATE TABLE game_responses (
   game_id   BIGINT NOT NULL,
   seat_no   TINYINT NOT NULL,
   choice    ENUM('WAITING','BLOCK','TAKE') NOT NULL DEFAULT 'WAITING',
+  magic_game_card_id BIGINT NULL,          -- 막기와 함께 낸 방어 마법 (피해반사, 방어력 강화)
   PRIMARY KEY (game_id, seat_no),
   FOREIGN KEY (game_id) REFERENCES games(game_id) ON DELETE CASCADE
 );

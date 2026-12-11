@@ -69,7 +69,7 @@ public class GameCardDAO {
     public List<GameStateView.HandCard> findHand(Connection conn, long gameId, long roomPlayerId) throws SQLException {
         String sql = "SELECT g.game_card_id, c.card_id, c.name, c.category, c.effect, c.target_type, c.power, "
                 + "c.effect_value, c.description FROM game_cards g JOIN cards c ON c.card_id = g.card_id "
-                + "WHERE g.game_id = ? AND g.location = 'HAND' AND g.owner_room_player_id = ? ORDER BY g.game_card_id";
+                + "WHERE g.game_id = ? AND g.location = 'HAND' AND g.owner_room_player_id = ? ORDER BY g.order_no, g.game_card_id";
         List<GameStateView.HandCard> hand = new ArrayList<>();
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, gameId);
@@ -91,5 +91,44 @@ public class GameCardDAO {
             }
         }
         return hand;
+    }
+
+    /** 게임의 카드 인스턴스 전체 (위치, 주인, 순서). 서버 내부 처리용이고 응답에 그대로 내보내지 않는다. */
+    public List<GameCardVO> findAll(Connection conn, long gameId) throws SQLException {
+        String sql = "SELECT game_card_id, game_id, card_id, location, owner_room_player_id, order_no FROM game_cards "
+                + "WHERE game_id = ? ORDER BY location, order_no, game_card_id";
+        List<GameCardVO> list = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, gameId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    long owner = rs.getLong("owner_room_player_id");
+                    GameCardVO c = new GameCardVO(rs.getLong("game_id"), rs.getInt("card_id"), rs.getString("location"),
+                            rs.wasNull() ? null : owner, rs.getInt("order_no"));
+                    c.setGameCardId(rs.getLong("game_card_id"));
+                    list.add(c);
+                }
+            }
+        }
+        return list;
+    }
+
+    /** 카드들의 위치·주인·순서를 한 번에 저장한다. */
+    public void updateLocations(Connection conn, List<GameCardVO> cards) throws SQLException {
+        String sql = "UPDATE game_cards SET location = ?, owner_room_player_id = ?, order_no = ? WHERE game_card_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            for (GameCardVO c : cards) {
+                ps.setString(1, c.getLocation());
+                if (c.getOwnerRoomPlayerId() == null) {
+                    ps.setNull(2, Types.BIGINT);
+                } else {
+                    ps.setLong(2, c.getOwnerRoomPlayerId());
+                }
+                ps.setInt(3, c.getOrderNo());
+                ps.setLong(4, c.getGameCardId());
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
     }
 }

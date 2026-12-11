@@ -5,7 +5,7 @@ import java.util.List;
 
 /**
  * 한 사람에게 보여 줄 게임 상태. 내 손패만 카드 정보를 담고, 다른 사람은 handCount만 담는다.
- * 8단계(/game/state 폴링)에서 phase, pendingAttack, 로그 등을 더한다.
+ * 8단계부터 마감까지 남은 시간, 피로, 마지막으로 낸 카드, 방어 선택 대기, 최근 로그를 함께 담는다.
  */
 public class GameStateView {
 
@@ -21,6 +21,17 @@ public class GameStateView {
     private int mySeat;
     private List<Player> players = new ArrayList<>();
     private List<HandCard> myHand = new ArrayList<>();
+    private long deadlineRemainingMs;
+    private boolean fatigueActive;
+    private int fatigueDamage;
+    private Played lastPlayed;          // 없으면 null
+    private Played pendingAttack;       // RESPONSE 단계가 아니면 null
+    private boolean myChoiceNeeded;     // 내가 방어 선택을 해야 하는가
+    private List<String> logs = new ArrayList<>();
+
+    /** 낸 카드 요약 (마지막으로 낸 카드, 방어 선택을 기다리는 공격) */
+    public record Played(String cardName, int bySeat, List<Integer> targetSeats) {
+    }
 
     /** 좌석 하나 (공개 정보만) */
     public static class Player {
@@ -29,6 +40,7 @@ public class GameStateView {
         private boolean bot;
         private String god;
         private boolean godUsed;
+        private boolean guard;
         private int hp;
         private int shield;
         private int handCount;
@@ -45,6 +57,8 @@ public class GameStateView {
         public void setGod(String god) { this.god = god; }
         public boolean isGodUsed() { return godUsed; }
         public void setGodUsed(boolean godUsed) { this.godUsed = godUsed; }
+        public boolean isGuard() { return guard; }
+        public void setGuard(boolean guard) { this.guard = guard; }
         public int getHp() { return hp; }
         public void setHp(int hp) { this.hp = hp; }
         public int getShield() { return shield; }
@@ -67,6 +81,7 @@ public class GameStateView {
         private String targetType;
         private int power;
         private int effectValue;
+        private String pairWith;
         private String description;
 
         public long getGameCardId() { return gameCardId; }
@@ -85,6 +100,8 @@ public class GameStateView {
         public void setPower(int power) { this.power = power; }
         public int getEffectValue() { return effectValue; }
         public void setEffectValue(int effectValue) { this.effectValue = effectValue; }
+        public String getPairWith() { return pairWith; }
+        public void setPairWith(String pairWith) { this.pairWith = pairWith; }
         public String getDescription() { return description; }
         public void setDescription(String description) { this.description = description; }
     }
@@ -113,4 +130,18 @@ public class GameStateView {
     public void setPlayers(List<Player> players) { this.players = players; }
     public List<HandCard> getMyHand() { return myHand; }
     public void setMyHand(List<HandCard> myHand) { this.myHand = myHand; }
+    public long getDeadlineRemainingMs() { return deadlineRemainingMs; }
+    public void setDeadlineRemainingMs(long deadlineRemainingMs) { this.deadlineRemainingMs = deadlineRemainingMs; }
+    public boolean isFatigueActive() { return fatigueActive; }
+    public void setFatigueActive(boolean fatigueActive) { this.fatigueActive = fatigueActive; }
+    public int getFatigueDamage() { return fatigueDamage; }
+    public void setFatigueDamage(int fatigueDamage) { this.fatigueDamage = fatigueDamage; }
+    public Played getLastPlayed() { return lastPlayed; }
+    public void setLastPlayed(Played lastPlayed) { this.lastPlayed = lastPlayed; }
+    public Played getPendingAttack() { return pendingAttack; }
+    public void setPendingAttack(Played pendingAttack) { this.pendingAttack = pendingAttack; }
+    public boolean isMyChoiceNeeded() { return myChoiceNeeded; }
+    public void setMyChoiceNeeded(boolean myChoiceNeeded) { this.myChoiceNeeded = myChoiceNeeded; }
+    public List<String> getLogs() { return logs; }
+    public void setLogs(List<String> logs) { this.logs = logs; }
 }

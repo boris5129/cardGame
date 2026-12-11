@@ -8,6 +8,8 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import com.cardbattle.dto.CardVO;
+
 /**
  * cards, deck_composition 테이블 접근. 트랜잭션을 위해 Connection을 인자로 받는다.
  */
@@ -55,6 +57,30 @@ public class CardDAO {
              ResultSet rs = ps.executeQuery()) {
             while (rs.next()) {
                 result.put(rs.getInt(1), rs.getInt(2));
+            }
+        }
+        return result;
+    }
+
+    /** 카드 마스터 전체 (card_id → 카드) */
+    public Map<Integer, CardVO> findAll(Connection conn) throws SQLException {
+        String sql = "SELECT card_id, name, category, effect, pair_with, target_type, power, effect_value, description "
+                + "FROM cards ORDER BY card_id";
+        Map<Integer, CardVO> result = new HashMap<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                CardVO c = new CardVO();
+                c.setCardId(rs.getInt("card_id"));
+                c.setName(rs.getString("name"));
+                c.setCategory(rs.getString("category"));
+                c.setEffect(rs.getString("effect"));
+                c.setPairWith(rs.getString("pair_with"));
+                c.setTargetType(rs.getString("target_type"));
+                c.setPower(rs.getInt("power"));
+                c.setEffectValue(rs.getInt("effect_value"));
+                c.setDescription(rs.getString("description"));
+                result.put(c.getCardId(), c);
             }
         }
         return result;

@@ -7,6 +7,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 
 import com.cardbattle.dao.CardDAO;
 import com.cardbattle.dao.GameCardDAO;
@@ -15,18 +17,29 @@ import com.cardbattle.dao.GameLogDAO;
 import com.cardbattle.dao.GamePlayerDAO;
 import com.cardbattle.dao.RoomDAO;
 import com.cardbattle.dao.RoomPlayerDAO;
+import com.cardbattle.dto.CardVO;
 import com.cardbattle.dto.GameCardVO;
 import com.cardbattle.dto.GamePlayerVO;
 import com.cardbattle.dto.GameStateView;
 import com.cardbattle.dto.GameVO;
 import com.cardbattle.dto.RoomPlayerVO;
 import com.cardbattle.dto.RoomVO;
+import com.cardbattle.game.CardEffectResolver;
+import com.cardbattle.game.CardInstance;
+import com.cardbattle.game.CardRules;
 import com.cardbattle.game.DeckBuilder;
 import com.cardbattle.game.GameConfig;
+import com.cardbattle.game.GameState;
+import com.cardbattle.game.PendingAttack;
+import com.cardbattle.game.PlayRequest;
+import com.cardbattle.game.RespondRequest;
+import com.cardbattle.game.Response;
+import com.cardbattle.game.RuleException;
+import com.cardbattle.game.TurnManager;
 import com.cardbattle.util.DBUtil;
 
 /**
- * 게임 시작과 상태 조회 (5단계). 카드 제출·방어 선택·타임아웃은 이후 단계에서 추가한다.
+ * 게임 시작, 상태 조회, 카드 제출, 방어 선택. 타임아웃은 9단계에서 추가한다.
  * 여러 테이블을 바꾸는 작업은 하나의 트랜잭션으로 묶고, 방 행 잠금으로 중복 시작을 막는다.
  */
 public class GameService {
@@ -42,6 +55,18 @@ public class GameService {
     private final GameCardDAO gameCardDAO = new GameCardDAO();
     private final GameLogDAO gameLogDAO = new GameLogDAO();
     private final DeckBuilder deckBuilder = new DeckBuilder();
+    private final GameStateStore store = new GameStateStore();
+    private final TurnManager turnManager = new TurnManager();
+    private final CardEffectResolver resolver = new CardEffectResolver(RANDOM);
+
+    /** 게임별 락: 같은 게임의 요청을 한 번에 하나씩 처리한다 (DB 행 잠금과 함께 사용) */
+    private static final Map<Long, ReentrantLock> LOCKS = new ConcurrentHashMap<>();
+    /**
+     * 마지막으로 낸 카드 (화면 가운데 표시용). 스키마에 저장 칸이 없어 서버 메모리에만 둔다.
+     * 서버를 다시 켜면 다음 카드를 낼 때까지 비어 있다.
+     */
+    private static final Map<Long, GameStateView.Played> LAST_PLAYED = new ConcurrentHashMap<>();
+    private static final int LOG_LINES = 20;
 
     /**
      * 방장이 게임을 시작한다 (5.2).
@@ -128,20 +153,30 @@ public class GameService {
         }
     }
 
-    /** 요청한 사람 기준의 게임 상태. 본인 손패만 카드 정보를 담는다. 참가자가 아니면 거부한다. */
+    /** 요청한 사람 기준의 게임 상태 (since 없이 항상 전체). */
     public GameStateView getState(long userId, long gameId) throws GameException, SQLException {
+        return getState(userId, gameId, null);
+    }
+
+    /**
+     * 요청한 사람 기준의 게임 상태. 본인 손패만 카드 정보를 담는다. 참가자가 아니면 거부한다.
+     * since가 서버의 state_version과 같으면 바뀐 것이 없다는 뜻으로 null을 돌려준다.
+     */
+    public GameStateView getState(long userId, long gameId, Long since) throws GameException, SQLException {
         try (Connection conn = DBUtil.getConnection()) {
             GameVO game = gameDAO.findById(conn, gameId);
             if (game == null) {
                 throw new GameException("게임이 없습니다.");
             }
             List<GamePlayerVO> players = gamePlayerDAO.findByGame(conn, gameId);
-            GamePlayerVO me = players.stream()
-                    .filter(p -> Long.valueOf(userId).equals(p.getUserId())).findFirst().orElse(null);
-            if (me == null) {
-                throw new GameException("이 게임의 참가자가 아닙니다.");
+            GamePlayerVO me = findMe(players, userId);
+            if (since != null && since == game.getStateVersion()) {
+                return null;
             }
-            Map<Long, Integer> handCounts = gameCardDAO.countHands(conn, gameId);
+            GameStateStore.Loaded loaded = store.load(conn, gameId, false);
+            GameState g = loaded.state();
+            game = loaded.game();
+            int mySeat = me.getSeatNo();
 
             GameStateView view = new GameStateView();
             view.setGameId(game.getGameId());
@@ -152,24 +187,179 @@ public class GameService {
             view.setCurrentSeat(game.getCurrentSeat());
             view.setDirection(game.getDirection());
             view.setStartHp(game.getStartHp());
-            view.setDeckCount(gameCardDAO.countByLocation(conn, gameId, "DECK"));
-            view.setMySeat(me.getSeatNo());
-            for (GamePlayerVO p : players) {
+            view.setDeckCount(g.getDeck().size());
+            view.setMySeat(mySeat);
+            view.setDeadlineRemainingMs("PLAYING".equals(game.getStatus()) ? game.getDeadlineRemainingMs() : 0);
+            int fatigue = g.isFinished() ? 0 : turnManager.fatigueDamage(g);
+            view.setFatigueActive(fatigue > 0);
+            view.setFatigueDamage(fatigue);
+            for (GamePlayerVO p : g.getPlayers()) {
                 GameStateView.Player v = new GameStateView.Player();
                 v.setSeat(p.getSeatNo());
                 v.setNickname(p.getNickname());
                 v.setBot(p.isBot());
                 v.setGod(p.getGod());
                 v.setGodUsed(p.isGodUsed());
+                v.setGuard(p.isGuard());
                 v.setHp(p.getHp());
                 v.setShield(p.getShield());
-                v.setHandCount(handCounts.getOrDefault(p.getRoomPlayerId(), 0));
+                v.setHandCount(g.hand(p.getSeatNo()).size());  // 다른 사람은 장수만
                 v.setAlive(p.isAlive());
                 v.setRankNo(p.getRankNo());
                 view.getPlayers().add(v);
             }
-            view.setMyHand(gameCardDAO.findHand(conn, gameId, me.getRoomPlayerId()));
+            for (CardInstance ci : g.hand(mySeat)) {
+                view.getMyHand().add(toHandCard(ci));
+            }
+            view.setLastPlayed(LAST_PLAYED.get(gameId));
+            PendingAttack a = g.getPending();
+            if (a != null) {
+                view.setPendingAttack(new GameStateView.Played(a.getCard().card().getName(), a.getAttackerSeat(),
+                        attackTargets(g, a.getAttackerSeat(), a.getCard().card(), a.getTargetSeat())));
+                Response mine = g.getResponses().get(mySeat);
+                view.setMyChoiceNeeded(mine != null && Response.WAITING.equals(mine.getChoice()));
+            }
+            view.setLogs(gameLogDAO.findRecent(conn, gameId, LOG_LINES));
             return view;
         }
+    }
+
+    // =====================================================================
+    // 카드 제출과 방어 선택 (8단계)
+    // =====================================================================
+
+    /** /game/play 요청 값. id는 모두 game_card_id. 좌석은 로그인한 사람으로 서버가 정한다. */
+    public record PlayCommand(long gameCardId, Integer targetSeat, Long magicGameCardId, Long swapGameCardId,
+                              boolean useGod, Integer godTargetSeat) {
+    }
+
+    /**
+     * 카드를 낸다 (2절 카드 제출 처리 순서). 게임별 락과 하나의 트랜잭션 안에서 처리한다.
+     * 낼 수 있는 메인 카드가 하나도 없으면 고른 카드 1장을 버리고 턴을 넘긴다 (5.3).
+     */
+    public void playCard(long userId, long gameId, PlayCommand cmd) throws GameException, SQLException {
+        mutate(userId, gameId, (g, seat) -> {
+            boolean noMainCard = g.hand(seat).stream().noneMatch(c -> CardRules.isMainCard(c.card()));
+            if (noMainCard && "TURN".equals(g.getPhase()) && !g.isFinished()) {
+                resolver.discardAndPass(g, seat, cmd.gameCardId());
+                return;
+            }
+            PlayRequest r = new PlayRequest();
+            r.setSeat(seat);
+            r.setMainCardId(cmd.gameCardId());
+            r.setTargetSeat(cmd.targetSeat());
+            r.setMagicCardId(cmd.magicGameCardId());
+            r.setSwapCardId(cmd.swapGameCardId());
+            r.setUseGod(cmd.useGod());
+            r.setGodTargetSeat(cmd.godTargetSeat());
+            // 마지막으로 낸 카드 표시용 (처리 전에 대상 계산)
+            CardInstance main = g.hand(seat).stream().filter(c -> c.gameCardId() == cmd.gameCardId()).findFirst().orElse(null);
+            CardInstance magic = cmd.magicGameCardId() == null ? null
+                    : g.hand(seat).stream().filter(c -> c.gameCardId() == cmd.magicGameCardId()).findFirst().orElse(null);
+            List<Integer> targets = main == null ? List.of() : attackTargets(g, seat, main.card(), cmd.targetSeat());
+            resolver.play(g, r);
+            LAST_PLAYED.put(gameId, new GameStateView.Played(main.card().getName()
+                    + (magic != null ? " + " + magic.card().getName() : ""), seat, targets));
+        });
+    }
+
+    /** 방어 선택 (2절 방어 선택 처리). block=false면 받기. */
+    public void respond(long userId, long gameId, boolean block, Long magicGameCardId) throws GameException, SQLException {
+        mutate(userId, gameId, (g, seat) -> {
+            RespondRequest r = new RespondRequest();
+            r.setSeat(seat);
+            r.setBlock(block);
+            r.setMagicCardId(magicGameCardId);
+            resolver.respond(g, r);
+        });
+    }
+
+    /** 게임 상태를 바꾸는 처리 한 번 */
+    @FunctionalInterface
+    private interface Mutation {
+        void apply(GameState g, int seat) throws RuleException;
+    }
+
+    /** 게임별 락 → 트랜잭션 → games 행 잠금 → 읽기 → 규칙 처리 → 저장(state_version + 1) → 커밋 */
+    private void mutate(long userId, long gameId, Mutation mutation) throws GameException, SQLException {
+        ReentrantLock lock = LOCKS.computeIfAbsent(gameId, id -> new ReentrantLock());
+        lock.lock();
+        Connection conn = DBUtil.getConnection();
+        try {
+            conn.setAutoCommit(false);
+            GameStateStore.Loaded loaded = store.load(conn, gameId, true);
+            if (loaded == null) {
+                throw new GameException("게임이 없습니다.");
+            }
+            GameState g = loaded.state();
+            int seat = findMe(g.getPlayers(), userId).getSeatNo();
+            if (g.isFinished()) {
+                throw new GameException("게임이 끝났습니다.");
+            }
+            int turnBefore = g.getTurnNo();
+            try {
+                mutation.apply(g, seat);
+            } catch (RuleException e) {
+                throw new GameException(e.getMessage());
+            }
+            store.save(conn, loaded, g, turnBefore);
+            conn.commit();
+        } catch (GameException | SQLException | RuntimeException e) {
+            DBUtil.rollbackQuietly(conn);
+            throw e;
+        } finally {
+            try {
+                conn.setAutoCommit(true);
+                conn.close();
+            } catch (SQLException ignored) {
+                // 커넥션 반납 실패는 결과에 영향을 주지 않는다
+            }
+            lock.unlock();
+        }
+    }
+
+    // =====================================================================
+    // 도우미
+    // =====================================================================
+
+    private static GamePlayerVO findMe(List<GamePlayerVO> players, long userId) throws GameException {
+        return players.stream().filter(p -> Long.valueOf(userId).equals(p.getUserId())).findFirst()
+                .orElseThrow(() -> new GameException("이 게임의 참가자가 아닙니다."));
+    }
+
+    /** 공격 대상 좌석 (표시용): 단일이면 그 좌석, 폭풍·화살비면 자신 외 생존자, 공격이 아니면 없음 */
+    private static List<Integer> attackTargets(GameState g, int attacker, CardVO card, Integer target) {
+        List<Integer> list = new ArrayList<>();
+        if (!CardRules.isAttack(card)) {
+            return list;
+        }
+        if ("SINGLE".equals(card.getTargetType())) {
+            if (target != null) {
+                list.add(target);
+            }
+            return list;
+        }
+        for (GamePlayerVO p : g.getPlayers()) {
+            if (p.isAlive() && p.getSeatNo() != attacker) {
+                list.add(p.getSeatNo());
+            }
+        }
+        return list;
+    }
+
+    private static GameStateView.HandCard toHandCard(CardInstance ci) {
+        CardVO c = ci.card();
+        GameStateView.HandCard h = new GameStateView.HandCard();
+        h.setGameCardId(ci.gameCardId());
+        h.setCardId(c.getCardId());
+        h.setName(c.getName());
+        h.setCategory(c.getCategory());
+        h.setEffect(c.getEffect());
+        h.setTargetType(c.getTargetType());
+        h.setPower(c.getPower());
+        h.setEffectValue(c.getEffectValue());
+        h.setPairWith(c.getPairWith());
+        h.setDescription(c.getDescription());
+        return h;
     }
 }

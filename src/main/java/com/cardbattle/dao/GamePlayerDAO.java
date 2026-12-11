@@ -62,4 +62,28 @@ public class GamePlayerDAO {
         }
         return list;
     }
+
+    /** 처리 뒤 바뀐 플레이어 상태(HP, 실드, 신 사용, 수호, 생존, 순위)를 한 번에 저장한다. */
+    public void updateAll(Connection conn, List<GamePlayerVO> players) throws SQLException {
+        String sql = "UPDATE game_players SET hp = ?, shield = ?, god_used = ?, guard = ?, alive = ?, rank_no = ? "
+                + "WHERE game_id = ? AND room_player_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            for (GamePlayerVO p : players) {
+                ps.setInt(1, p.getHp());
+                ps.setInt(2, p.getShield());
+                ps.setBoolean(3, p.isGodUsed());
+                ps.setBoolean(4, p.isGuard());
+                ps.setBoolean(5, p.isAlive());
+                if (p.getRankNo() == null) {
+                    ps.setNull(6, java.sql.Types.TINYINT);
+                } else {
+                    ps.setInt(6, p.getRankNo());
+                }
+                ps.setLong(7, p.getGameId());
+                ps.setLong(8, p.getRoomPlayerId());
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+    }
 }

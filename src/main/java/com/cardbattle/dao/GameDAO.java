@@ -6,6 +6,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.LocalDateTime;
 
 import com.cardbattle.dto.GameVO;
@@ -40,15 +41,76 @@ public class GameDAO {
         }
     }
 
+    private static final String SELECT = "SELECT game_id, room_id, status, phase, start_hp, current_seat, direction, "
+            + "pending_skips, turn_no, turn_deadline, pending_game_card_id, pending_target_seat, pending_magic_game_card_id, "
+            + "pending_use_god, pending_god_target_seat, state_version, winner_room_player_id, started_at, ended_at, "
+            + "GREATEST(0, TIMESTAMPDIFF(MICROSECOND, NOW(3), turn_deadline) DIV 1000) AS remaining_ms "
+            + "FROM games WHERE game_id = ?";
+
     public GameVO findById(Connection conn, long gameId) throws SQLException {
-        String sql = "SELECT game_id, room_id, status, phase, start_hp, current_seat, direction, pending_skips, turn_no, "
-                + "turn_deadline, pending_game_card_id, pending_target_seat, state_version, winner_room_player_id, "
-                + "started_at, ended_at FROM games WHERE game_id = ?";
+        return find(conn, SELECT, gameId);
+    }
+
+    /** 카드 제출·방어 선택 처리 중 다른 요청이 같은 게임을 바꾸지 못하게 행을 잠근다. */
+    public GameVO findByIdForUpdate(Connection conn, long gameId) throws SQLException {
+        return find(conn, SELECT + " FOR UPDATE", gameId);
+    }
+
+    private GameVO find(Connection conn, String sql, long gameId) throws SQLException {
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, gameId);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? map(rs) : null;
             }
+        }
+    }
+
+    /**
+     * 처리 결과를 저장하고 state_version을 1 올린다.
+     * deadlineSeconds가 null이면 마감 시간을 그대로 두고, 값이 있으면 DB 시계 기준 지금 + 그 초로 다시 정한다.
+     * 게임이 끝나면(status=FINISHED) ended_at을 기록한다.
+     */
+    public void updateState(Connection conn, GameVO g, Integer deadlineSeconds) throws SQLException {
+        String sql = "UPDATE games SET status = ?, phase = ?, current_seat = ?, direction = ?, pending_skips = ?, turn_no = ?, "
+                + "turn_deadline = IF(? IS NULL, turn_deadline, DATE_ADD(NOW(), INTERVAL ? SECOND)), "
+                + "pending_game_card_id = ?, pending_target_seat = ?, pending_magic_game_card_id = ?, pending_use_god = ?, "
+                + "pending_god_target_seat = ?, winner_room_player_id = ?, "
+                + "ended_at = IF(? = 'FINISHED', NOW(), ended_at), state_version = state_version + 1 WHERE game_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            int i = 1;
+            ps.setString(i++, g.getStatus());
+            ps.setString(i++, g.getPhase());
+            ps.setInt(i++, g.getCurrentSeat());
+            ps.setInt(i++, g.getDirection());
+            ps.setInt(i++, g.getPendingSkips());
+            ps.setInt(i++, g.getTurnNo());
+            setInt(ps, i++, deadlineSeconds);
+            setInt(ps, i++, deadlineSeconds);
+            setLong(ps, i++, g.getPendingGameCardId());
+            setInt(ps, i++, g.getPendingTargetSeat());
+            setLong(ps, i++, g.getPendingMagicGameCardId());
+            ps.setBoolean(i++, g.isPendingUseGod());
+            setInt(ps, i++, g.getPendingGodTargetSeat());
+            setLong(ps, i++, g.getWinnerRoomPlayerId());
+            ps.setString(i++, g.getStatus());
+            ps.setLong(i, g.getGameId());
+            ps.executeUpdate();
+        }
+    }
+
+    private static void setInt(PreparedStatement ps, int index, Integer value) throws SQLException {
+        if (value == null) {
+            ps.setNull(index, Types.INTEGER);
+        } else {
+            ps.setInt(index, value);
+        }
+    }
+
+    private static void setLong(PreparedStatement ps, int index, Long value) throws SQLException {
+        if (value == null) {
+            ps.setNull(index, Types.BIGINT);
+        } else {
+            ps.setLong(index, value);
         }
     }
 
@@ -79,11 +141,17 @@ public class GameDAO {
         g.setPendingGameCardId(rs.wasNull() ? null : pendingCard);
         int pendingTarget = rs.getInt("pending_target_seat");
         g.setPendingTargetSeat(rs.wasNull() ? null : pendingTarget);
+        long pendingMagic = rs.getLong("pending_magic_game_card_id");
+        g.setPendingMagicGameCardId(rs.wasNull() ? null : pendingMagic);
+        g.setPendingUseGod(rs.getBoolean("pending_use_god"));
+        int godTarget = rs.getInt("pending_god_target_seat");
+        g.setPendingGodTargetSeat(rs.wasNull() ? null : godTarget);
         g.setStateVersion(rs.getLong("state_version"));
         long winner = rs.getLong("winner_room_player_id");
         g.setWinnerRoomPlayerId(rs.wasNull() ? null : winner);
         g.setStartedAt(toLocal(rs.getTimestamp("started_at")));
         g.setEndedAt(toLocal(rs.getTimestamp("ended_at")));
+        g.setDeadlineRemainingMs(rs.getLong("remaining_ms"));
         return g;
     }
 

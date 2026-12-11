@@ -20,8 +20,13 @@
    이미 1단계 구 스키마로 만든 DB가 있으면 1번·2번 대신 마이그레이션을 실행한다
    ```
    mysql -u root -p --default-character-set=utf8mb4 cardbattle < sql/migration/V2__planning_confirmed.sql
+   mysql -u root -p --default-character-set=utf8mb4 cardbattle < sql/migration/V3__response_pending.sql
    mysql -u root -p --default-character-set=utf8mb4 cardbattle < sql/data.sql
    mysql -u root -p --default-character-set=utf8mb4 cardbattle < sql/test_accounts.sql
+   ```
+   2~7단계 스키마로 만든 DB가 있으면 V3만 실행한다 (8단계에서 추가된 방어 선택 대기 컬럼)
+   ```
+   mysql -u root -p --default-character-set=utf8mb4 cardbattle < sql/migration/V3__response_pending.sql
    ```
 3. `src/main/webapp/META-INF/context.xml`의 username/password를 1번 계정으로 맞춘다
 4. MySQL 드라이버 `mysql-connector-j-8.4.0.jar`를 Tomcat의 `lib` 폴더에 복사한다

@@ -17,10 +17,14 @@ public class GameVO {
     private LocalDateTime turnDeadline;
     private Long pendingGameCardId;
     private Integer pendingTargetSeat;
+    private Long pendingMagicGameCardId;
+    private boolean pendingUseGod;
+    private Integer pendingGodTargetSeat;
     private long stateVersion;
     private Long winnerRoomPlayerId;
     private LocalDateTime startedAt;
     private LocalDateTime endedAt;
+    private long deadlineRemainingMs;   // 조회할 때 DB 시계로 계산한 마감까지 남은 시간 (저장하지 않음)
 
     public long getGameId() { return gameId; }
     public void setGameId(long gameId) { this.gameId = gameId; }
@@ -54,4 +58,12 @@ public class GameVO {
     public void setStartedAt(LocalDateTime startedAt) { this.startedAt = startedAt; }
     public LocalDateTime getEndedAt() { return endedAt; }
     public void setEndedAt(LocalDateTime endedAt) { this.endedAt = endedAt; }
+    public Long getPendingMagicGameCardId() { return pendingMagicGameCardId; }
+    public void setPendingMagicGameCardId(Long pendingMagicGameCardId) { this.pendingMagicGameCardId = pendingMagicGameCardId; }
+    public boolean isPendingUseGod() { return pendingUseGod; }
+    public void setPendingUseGod(boolean pendingUseGod) { this.pendingUseGod = pendingUseGod; }
+    public Integer getPendingGodTargetSeat() { return pendingGodTargetSeat; }
+    public void setPendingGodTargetSeat(Integer pendingGodTargetSeat) { this.pendingGodTargetSeat = pendingGodTargetSeat; }
+    public long getDeadlineRemainingMs() { return deadlineRemainingMs; }
+    public void setDeadlineRemainingMs(long deadlineRemainingMs) { this.deadlineRemainingMs = deadlineRemainingMs; }
 }
