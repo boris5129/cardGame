@@ -15,7 +15,7 @@ import javax.sql.DataSource;
 import com.mysql.cj.jdbc.MysqlDataSource;
 
 /**
- * 테스트 전용 DB(cardbattle_test)를 sql/schema.sql, sql/data.sql로 새로 만든다.
+ * 테스트 전용 DB(cardbattle_test)를 sql/schema.sql, sql/data.sql, sql/test_accounts.sql로 새로 만든다.
  * 운영 DB(cardbattle)는 건드리지 않는다.
  * 접속 정보는 시스템 속성(test.db.*) 또는 환경 변수(CARDBATTLE_TEST_DB_*)로 바꿀 수 있다.
  */
@@ -49,6 +49,7 @@ public final class TestDatabase {
         try (Connection conn = ds.getConnection()) {
             runScript(conn, Path.of("sql", "schema.sql"));
             runScript(conn, Path.of("sql", "data.sql"));
+            runScript(conn, Path.of("sql", "test_accounts.sql"));
         }
         dataSource = ds;
         return ds;
