@@ -7,6 +7,7 @@
 ```
 mvn jetty:run
 ```
+Windows에서는 폴더의 `게임시작.bat`을 더블클릭해도 된다 (서버를 켜고 준비되면 브라우저로 게임을 연다).
 Java 17과 Maven만 있으면 된다. `http://localhost:8080/`에 들어가 테스트 계정 `11`/`11` ~ `88`/`88`로 로그인한다.
 DB는 H2 파일 DB(`data/cardbattle.mv.db`, MySQL 호환 모드)이고 처음 실행할 때 `sql/schema.sql`, `sql/data.sql`, `sql/test_accounts.sql`로 자동으로 만들어진다.
 처음 상태로 되돌리려면 서버를 끄고 `data` 폴더를 지운다. 접속 설정은 `src/dev/jetty-env.xml`이며 배포용 WAR에는 들어가지 않는다.
