@@ -75,7 +75,7 @@ public final class GameFixture {
 
     /** 마감 시간을 이미 지난 것으로 만든다 */
     public static void expire(long gameId) throws Exception {
-        update("UPDATE games SET turn_deadline = DATE_SUB(NOW(), INTERVAL 1 SECOND) WHERE game_id = ?", gameId);
+        update("UPDATE games SET turn_deadline = TIMESTAMPADD(SECOND, -1, NOW()) WHERE game_id = ?", gameId);
     }
 
     public static void update(String sql, long gameId) throws Exception {

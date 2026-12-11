@@ -250,7 +250,7 @@ class GameLeaveTest {
         long gameId = startGame(2, 1);
         timeoutOnSeat1(gameId);
         timeoutOnSeat1(gameId);
-        update("UPDATE games SET current_seat = 1, turn_deadline = DATE_ADD(NOW(), INTERVAL 15 SECOND) WHERE game_id = ?", gameId);
+        update("UPDATE games SET current_seat = 1, turn_deadline = TIMESTAMPADD(SECOND, 15, NOW()) WHERE game_id = ?", gameId);
         hand(gameId, 1, "붕대");
         gameService.playCard(u2, gameId, new PlayCommand(cardIds(gameId, 1).get(0), null, null, null, false, null));
         timeoutOnSeat1(gameId);

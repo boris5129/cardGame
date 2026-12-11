@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE Configure PUBLIC "-//Jetty//Configure//EN" "https://jetty.org/configure_10_0.dtd">
+<!--
+  개발용 간편 실행(mvn jetty:run) 전용 DB 설정. 배포용 WAR에는 들어가지 않는다.
+  web.xml의 jdbc/cardbattle을 H2 파일 DB(MySQL 호환 모드)에 연결한다.
+  DB 파일 위치는 pom.xml의 cardbattle.dev.dbPath (기본: 프로젝트 폴더/data/cardbattle.mv.db).
+  DB를 처음부터 다시 만들려면 서버를 끄고 data 폴더를 지운다.
+-->
+<Configure id="wac" class="org.eclipse.jetty.ee10.webapp.WebAppContext">
+    <New id="cardbattleDs" class="org.eclipse.jetty.plus.jndi.Resource">
+        <Arg><Ref refid="wac"/></Arg>
+        <Arg>jdbc/cardbattle</Arg>
+        <Arg>
+            <Call class="org.h2.jdbcx.JdbcConnectionPool" name="create">
+                <Arg>jdbc:h2:file:<SystemProperty name="cardbattle.dev.dbPath" default="./data/cardbattle"/>;MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE</Arg>
+                <Arg>sa</Arg>
+                <Arg></Arg>
+            </Call>
+        </Arg>
+    </New>
+</Configure>

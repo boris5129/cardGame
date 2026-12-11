@@ -441,6 +441,11 @@ public class GameService {
         LAST_POLL.put(key(gameId, userId), millis);
     }
 
+    /** 테스트용: 연속 시간 초과 횟수를 지운다 (자리를 지키는 사람으로 둔다) */
+    static void resetTimeouts(long gameId, long userId) {
+        TIMEOUTS.remove(key(gameId, userId));
+    }
+
     private static String key(long gameId, long userId) {
         return gameId + ":" + userId;
     }

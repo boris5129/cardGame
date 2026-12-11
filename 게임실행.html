@@ -27,12 +27,12 @@
 <body>
 <div class="wrap">
   <h1>테이블 카드 배틀</h1>
-  <p class="sub">이 파일은 게임을 여는 바로가기예요. 게임은 Tomcat 서버에서 돌아가므로, 서버가 켜져 있어야 열려요.</p>
+  <p class="sub">이 파일은 게임을 여는 바로가기예요. 게임은 서버에서 돌아가므로, 서버가 켜져 있어야 열려요.</p>
 
   <div class="card">
     <div class="status wait" id="status">서버 확인 중...</div>
     <div class="row">
-      <label>게임 주소 <input id="url" value="http://localhost:8080/cardbattle/"></label>
+      <label>게임 주소 <input id="url" value="http://localhost:8080/"></label>
       <button class="plain" id="check">다시 확인</button>
     </div>
     <div class="row">
@@ -51,31 +51,29 @@
   </div>
 
   <div class="card">
-    <b>서버가 꺼져 있을 때 (처음 한 번 준비)</b>
+    <b>서버가 꺼져 있을 때 (간편 실행: MySQL·Tomcat 필요 없음)</b>
     <ol>
-      <li>MySQL 8에 <code>cardbattle</code> DB를 만들고, 이 폴더에서 아래를 차례로 실행해요.
-<pre>mysql -u root -p --default-character-set=utf8mb4 cardbattle &lt; sql/schema.sql
-mysql -u root -p --default-character-set=utf8mb4 cardbattle &lt; sql/data.sql
-mysql -u root -p --default-character-set=utf8mb4 cardbattle &lt; sql/test_accounts.sql</pre>
-        이미 8단계 이전에 만든 DB가 있다면 대신 <code>sql/migration/V3__response_pending.sql</code>만 실행해요.</li>
-      <li><code>src/main/webapp/META-INF/context.xml</code>의 DB 아이디·비밀번호를 내 MySQL 계정으로 맞춰요.</li>
-      <li><code>mysql-connector-j-8.4.0.jar</code>를 Tomcat 10의 <code>lib</code> 폴더에 복사해요.</li>
-      <li>이 폴더에서 <code>mvn package</code>를 실행하고, 생긴 <code>target\cardbattle.war</code>를 Tomcat의 <code>webapps</code> 폴더에 복사해요.</li>
-      <li>Tomcat의 <code>bin\startup.bat</code>을 실행한 뒤 이 페이지에서 [다시 확인]을 눌러요.</li>
+      <li>Java 17과 Maven만 있으면 돼요.</li>
+      <li>이 폴더(<code>C:\gov\cardGame</code>)에서 명령 프롬프트를 열고 아래 한 줄을 실행해요.
+<pre>mvn jetty:run</pre>
+        처음에는 필요한 파일을 내려받느라 1~2분 걸려요. <code>Started Server</code>가 보이면 준비된 거예요.</li>
+      <li>이 페이지에서 [다시 확인]을 누르고 [게임 열기]를 눌러요. 주소는 <code>http://localhost:8080/</code>이에요.</li>
+      <li>끝낼 때는 명령 프롬프트에서 <code>Ctrl + C</code>를 눌러요. 전적은 <code>data</code> 폴더에 남아요. 처음 상태로 되돌리려면 서버를 끈 뒤 <code>data</code> 폴더를 지워요.</li>
     </ol>
+    <p style="color:#666;font-size:14px">배포용(MySQL 8 + Tomcat 10)으로 띄울 때는 README의 "배포용 실행"을 따르고, 위 주소를 <code>http://localhost:8080/cardbattle/</code>로 바꿔 확인해요.</p>
   </div>
 </div>
 
 <script>
 // 주소는 이 브라우저에 기억해 둔다
 const urlInput = document.getElementById('url');
-const saved = localStorage.getItem('cardbattle.url');
+const saved = localStorage.getItem('cardbattle.url2');
 if (saved) urlInput.value = saved;
 
 async function check() {
   let base = urlInput.value.trim();
   if (!base.endsWith('/')) base += '/';
-  localStorage.setItem('cardbattle.url', base);
+  localStorage.setItem('cardbattle.url2', base);
   const status = document.getElementById('status');
   const open = document.getElementById('open');
   const hint = document.getElementById('hint');
@@ -91,7 +89,7 @@ async function check() {
     hint.textContent = '로그인 화면이 열려요.';
   } catch (e) {
     status.className = 'status bad';
-    status.textContent = '서버에 연결할 수 없어요. 아래 준비 순서를 확인하고 Tomcat을 켜 주세요.';
+    status.textContent = '서버에 연결할 수 없어요. 아래 순서대로 서버를 켜 주세요.';
     open.classList.add('disabled');
     hint.textContent = '';
   }

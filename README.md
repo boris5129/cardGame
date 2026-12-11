@@ -2,7 +2,17 @@
 
 최대 8인 턴제 카드 배틀 웹 게임 (Java 17, Servlet, JSP, MySQL 8, Tomcat 10+).
 
-## 로컬 실행
+## 로컬 실행 (간편, MySQL·Tomcat 설치 불필요)
+
+```
+mvn jetty:run
+```
+Java 17과 Maven만 있으면 된다. `http://localhost:8080/`에 들어가 테스트 계정 `11`/`11` ~ `88`/`88`로 로그인한다.
+DB는 H2 파일 DB(`data/cardbattle.mv.db`, MySQL 호환 모드)이고 처음 실행할 때 `sql/schema.sql`, `sql/data.sql`, `sql/test_accounts.sql`로 자동으로 만들어진다.
+처음 상태로 되돌리려면 서버를 끄고 `data` 폴더를 지운다. 접속 설정은 `src/dev/jetty-env.xml`이며 배포용 WAR에는 들어가지 않는다.
+`/dbcheck`에서 `{"db":"ok","cards":30,"deck":64}`를 확인할 수 있다. 폴더의 `게임실행.html`은 서버가 켜졌는지 보고 게임을 여는 바로가기다.
+
+## 배포용 실행 (MySQL 8 + Tomcat 10+)
 
 1. DB와 앱용 계정을 만든다 (비밀번호는 원하는 값으로)
    ```sql
@@ -40,8 +50,10 @@
 ## 하네스 (자동 검증)
 
 ```
-mvn -q clean verify
+mvn -q clean verify                    # 기본: H2 메모리 DB (MySQL 없이 돈다)
+mvn -q clean verify -Dtest.db=mysql    # 배포 DB와 같은 MySQL 8로 검증
 ```
 테스트는 `cardbattle_test` DB를 지우고 `sql/schema.sql`, `sql/data.sql`, `sql/test_accounts.sql`로 새로 만든다. 운영 DB는 건드리지 않는다.
-접속 정보가 기본값(`cardbattle` / `change_me`, localhost:3306)과 다르면 환경 변수로 바꾼다:
+SQL은 MySQL과 H2 양쪽에서 도는 문법만 쓴다 (`DATE_ADD`, `IF()`, `DIV` 대신 `TIMESTAMPADD`, `CASE`, `FLOOR(x / y)`).
+MySQL 접속 정보가 기본값(`cardbattle` / `change_me`, localhost:3306)과 다르면 환경 변수로 바꾼다:
 `CARDBATTLE_TEST_DB_URL`(예: `jdbc:mysql://localhost:3306/`), `CARDBATTLE_TEST_DB_USER`, `CARDBATTLE_TEST_DB_PASSWORD`

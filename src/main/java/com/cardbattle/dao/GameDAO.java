@@ -23,7 +23,7 @@ public class GameDAO {
     public long insert(Connection conn, GameVO game, int deadlineSeconds) throws SQLException {
         String sql = "INSERT INTO games (room_id, status, phase, start_hp, current_seat, direction, pending_skips, "
                 + "turn_no, turn_deadline, state_version) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? SECOND), ?)";
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, TIMESTAMPADD(SECOND, ?, NOW()), ?)";
         try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setLong(1, game.getRoomId());
             ps.setString(2, game.getStatus());
@@ -46,7 +46,7 @@ public class GameDAO {
     private static final String SELECT = "SELECT game_id, room_id, status, phase, start_hp, current_seat, direction, "
             + "pending_skips, turn_no, turn_deadline, pending_game_card_id, pending_target_seat, pending_magic_game_card_id, "
             + "pending_use_god, pending_god_target_seat, state_version, winner_room_player_id, started_at, ended_at, "
-            + "GREATEST(0, TIMESTAMPDIFF(MICROSECOND, NOW(3), turn_deadline) DIV 1000) AS remaining_ms "
+            + "GREATEST(0, FLOOR(TIMESTAMPDIFF(MICROSECOND, NOW(3), turn_deadline) / 1000)) AS remaining_ms "
             + "FROM games WHERE game_id = ?";
 
     public GameVO findById(Connection conn, long gameId) throws SQLException {
@@ -73,11 +73,12 @@ public class GameDAO {
      * 게임이 끝나면(status=FINISHED) ended_at을 기록한다.
      */
     public void updateState(Connection conn, GameVO g, Integer deadlineSeconds) throws SQLException {
+        // MySQL과 개발용 H2 모두에서 도는 문법만 쓴다 (IF, DATE_ADD 대신 마감 시간 컬럼을 조건부로 넣고 TIMESTAMPADD, CASE 사용)
         String sql = "UPDATE games SET status = ?, phase = ?, current_seat = ?, direction = ?, pending_skips = ?, turn_no = ?, "
-                + "turn_deadline = IF(? IS NULL, turn_deadline, DATE_ADD(NOW(), INTERVAL ? SECOND)), "
+                + (deadlineSeconds == null ? "" : "turn_deadline = TIMESTAMPADD(SECOND, ?, NOW()), ")
                 + "pending_game_card_id = ?, pending_target_seat = ?, pending_magic_game_card_id = ?, pending_use_god = ?, "
                 + "pending_god_target_seat = ?, winner_room_player_id = ?, "
-                + "ended_at = IF(? = 'FINISHED', NOW(), ended_at), state_version = state_version + 1 WHERE game_id = ?";
+                + "ended_at = CASE WHEN ? = 'FINISHED' THEN NOW() ELSE ended_at END, state_version = state_version + 1 WHERE game_id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             int i = 1;
             ps.setString(i++, g.getStatus());
@@ -86,8 +87,9 @@ public class GameDAO {
             ps.setInt(i++, g.getDirection());
             ps.setInt(i++, g.getPendingSkips());
             ps.setInt(i++, g.getTurnNo());
-            setInt(ps, i++, deadlineSeconds);
-            setInt(ps, i++, deadlineSeconds);
+            if (deadlineSeconds != null) {
+                ps.setInt(i++, deadlineSeconds);
+            }
             setLong(ps, i++, g.getPendingGameCardId());
             setInt(ps, i++, g.getPendingTargetSeat());
             setLong(ps, i++, g.getPendingMagicGameCardId());
@@ -135,7 +137,7 @@ public class GameDAO {
 
     public List<BotCandidate> findBotCandidates(Connection conn) throws SQLException {
         String sql = "SELECT g.game_id, g.phase, "
-                + "GREATEST(0, TIMESTAMPDIFF(MICROSECOND, NOW(3), g.turn_deadline) DIV 1000) AS remaining_ms "
+                + "GREATEST(0, FLOOR(TIMESTAMPDIFF(MICROSECOND, NOW(3), g.turn_deadline) / 1000)) AS remaining_ms "
                 + "FROM games g WHERE g.status = 'PLAYING' AND ("
                 + " (g.phase = 'TURN' AND EXISTS (SELECT 1 FROM game_players gp "
                 + "   JOIN room_players rp ON rp.room_player_id = gp.room_player_id "

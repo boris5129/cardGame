@@ -60,7 +60,7 @@ class BotServiceTest {
     private static void elapsed(long gameId, int seconds) throws Exception {
         String phase = text("SELECT phase FROM games WHERE game_id = ?", gameId);
         int limit = "RESPONSE".equals(phase) ? GameConfig.RESPONSE_SECONDS : GameConfig.TURN_SECONDS;
-        update("UPDATE games SET turn_deadline = DATE_ADD(NOW(), INTERVAL " + (limit - seconds) + " SECOND) WHERE game_id = ?", gameId);
+        update("UPDATE games SET turn_deadline = TIMESTAMPADD(SECOND, " + (limit - seconds) + ", NOW()) WHERE game_id = ?", gameId);
     }
 
     @Test
@@ -130,6 +130,9 @@ class BotServiceTest {
                 // 사람 차례(또는 사람의 방어 선택)는 시간 초과로 넘긴다
                 expire(gameId);
                 gameService.processExpiredGames();
+                // 12단계 기획(연속 3회 시간 초과 시 이탈)으로 사람이 빠지면 봇끼리 끝까지 가는지 볼 수 없다.
+                // 이 테스트는 봇 진행을 보므로 사람은 자리를 지키는 것으로 둔다 (이탈 규칙은 GameLeaveTest에서 검증)
+                GameService.resetTimeouts(gameId, u1);
             }
         }
         assertEquals("FINISHED", text("SELECT status FROM games WHERE game_id = ?", gameId));

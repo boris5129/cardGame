@@ -12,6 +12,7 @@
     <properties>
         <maven.compiler.release>17</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <h2.version>2.3.232</h2.version>
     </properties>
 
     <dependencies>
@@ -28,6 +29,13 @@
             <artifactId>mysql-connector-j</artifactId>
             <version>8.4.0</version>
             <scope>provided</scope>
+        </dependency>
+        <!-- 테스트 DB(기본). 개발용 실행에서는 아래 jetty 플러그인에만 넣어 WAR에는 들어가지 않는다 -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <version>${h2.version}</version>
+            <scope>test</scope>
         </dependency>
         <!-- 하네스(mvn clean verify)용 단위 테스트 -->
         <dependency>
@@ -50,6 +58,34 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.5.2</version>
+            </plugin>
+            <!--
+              개발용 간편 실행: mvn jetty:run 한 줄로 http://localhost:8080/ 에 띄운다 (MySQL, Tomcat 설치 불필요).
+              DB는 H2 파일 DB(./data/cardbattle*.db, MySQL 호환 모드)이고 처음 실행할 때 sql 폴더 스크립트로 자동 생성된다.
+              접속 설정은 src/dev/jetty-env.xml. 배포용(Tomcat + MySQL)은 META-INF/context.xml을 그대로 쓴다.
+            -->
+            <plugin>
+                <groupId>org.eclipse.jetty.ee10</groupId>
+                <artifactId>jetty-ee10-maven-plugin</artifactId>
+                <version>12.0.42</version>
+                <configuration>
+                    <scan>0</scan>
+                    <webApp>
+                        <contextPath>/</contextPath>
+                        <jettyEnvXml>${project.basedir}/src/dev/jetty-env.xml</jettyEnvXml>
+                    </webApp>
+                    <systemProperties>
+                        <cardbattle.dev.initSqlDir>${project.basedir}/sql</cardbattle.dev.initSqlDir>
+                        <cardbattle.dev.dbPath>${project.basedir}/data/cardbattle</cardbattle.dev.dbPath>
+                    </systemProperties>
+                </configuration>
+                <dependencies>
+                    <dependency>
+                        <groupId>com.h2database</groupId>
+                        <artifactId>h2</artifactId>
+                        <version>${h2.version}</version>
+                    </dependency>
+                </dependencies>
             </plugin>
         </plugins>
     </build>
