@@ -37,9 +37,12 @@ class WaitingRoomTest {
 
     @BeforeEach
     void clearRooms() throws Exception {
+        // games는 rooms를 참조하므로 먼저 지운다 (game_players 등은 CASCADE)
         try (Connection conn = DBUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement("DELETE FROM rooms")) {
-            ps.executeUpdate();
+             PreparedStatement games = conn.prepareStatement("DELETE FROM games");
+             PreparedStatement rooms = conn.prepareStatement("DELETE FROM rooms")) {
+            games.executeUpdate();
+            rooms.executeUpdate();
         }
     }
 

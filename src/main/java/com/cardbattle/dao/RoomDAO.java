@@ -91,6 +91,14 @@ public class RoomDAO {
         }
     }
 
+    public void updateStatus(Connection conn, long roomId, String status) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement("UPDATE rooms SET status = ? WHERE room_id = ?")) {
+            ps.setString(1, status);
+            ps.setLong(2, roomId);
+            ps.executeUpdate();
+        }
+    }
+
     /** 방을 지운다. room_players는 ON DELETE CASCADE로 함께 지워진다. */
     public void delete(Connection conn, long roomId) throws SQLException {
         try (PreparedStatement ps = conn.prepareStatement("DELETE FROM rooms WHERE room_id = ?")) {

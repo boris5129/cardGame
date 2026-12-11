@@ -5,6 +5,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -41,6 +42,19 @@ public class CardDAO {
              ResultSet rs = ps.executeQuery()) {
             while (rs.next()) {
                 result.put(rs.getString(1), rs.getInt(2));
+            }
+        }
+        return result;
+    }
+
+    /** 기본 덱 구성 (card_id → 장수), card_id 순서 */
+    public Map<Integer, Integer> findDeckComposition(Connection conn) throws SQLException {
+        String sql = "SELECT card_id, copies FROM deck_composition ORDER BY card_id";
+        Map<Integer, Integer> result = new LinkedHashMap<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                result.put(rs.getInt(1), rs.getInt(2));
             }
         }
         return result;

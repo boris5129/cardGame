@@ -82,6 +82,8 @@
         data = await api('GET', '/room/players', { roomId });
       } catch (e) { showError(e); return; }
       if (!data.room) { location.href = ctx + '/lobby'; return; }
+      // 게임이 시작되면 모두 게임 화면으로 넘어간다
+      if (data.gameId) { location.href = ctx + '/game/view?gameId=' + data.gameId; return; }
       const room = data.room;
       document.getElementById('title').textContent = room.title;
       const humanSeats = room.maxPlayers - room.botCount;
@@ -133,9 +135,8 @@
       act('/room/startHp', { startHp: hpInput.value });
     });
     document.getElementById('start').addEventListener('click', async () => {
-      const data = await act('/room/start');
-      // 4단계에서는 시작 조건 확인까지만 한다. 게임 화면 진입은 5단계에서 연결한다
-      if (data && data.ready) okBox.textContent = '시작 조건을 모두 갖췄어요. (게임 생성은 다음 단계에서 연결됩니다)';
+      const data = await act('/game/start');
+      if (data && data.gameId) location.href = ctx + '/game/view?gameId=' + data.gameId;
     });
     document.getElementById('leave').addEventListener('click', async () => {
       try {

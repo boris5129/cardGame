@@ -8,6 +8,7 @@ import com.cardbattle.dto.RoomPlayerVO;
 import com.cardbattle.dto.RoomVO;
 import com.cardbattle.dto.UserVO;
 import com.cardbattle.filter.AuthFilter;
+import com.cardbattle.service.GameService;
 import com.cardbattle.service.RoomException;
 import com.cardbattle.service.RoomService;
 import com.cardbattle.util.JsonUtil;
@@ -22,7 +23,7 @@ import jakarta.servlet.http.HttpServletResponse;
  * 로비와 방 요청 처리. 규칙은 RoomService가 판단하고 여기서는 요청·응답만 다룬다.
  * 화면: GET /lobby, GET /room/view?roomId=
  * JSON: GET /room/list, GET /room/players?roomId=, POST /room/create, /room/join, /room/leave
- * 대기실 JSON: POST /room/god, /room/addBot, /room/removeBot, /room/startHp, /room/start
+ * 대기실 JSON: POST /room/god, /room/addBot, /room/removeBot, /room/startHp (게임 시작은 POST /game/start)
  */
 @WebServlet({"/lobby", "/room/*"})
 public class RoomServlet extends HttpServlet {
@@ -30,6 +31,7 @@ public class RoomServlet extends HttpServlet {
     private static final long serialVersionUID = 1L;
 
     private final RoomService roomService = new RoomService();
+    private final GameService gameService = new GameService();
 
     @Override
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
@@ -86,11 +88,6 @@ public class RoomServlet extends HttpServlet {
                     roomService.updateStartHp(userId, parseLong(req, "roomId"), parseInt(req, "startHp"));
                     writeJson(resp, "{\"ok\":true}");
                 }
-                case "/start" -> {
-                    // 4단계: 시작 조건 검사까지만. 게임 생성은 5단계에서 연결한다
-                    roomService.checkStart(userId, parseLong(req, "roomId"));
-                    writeJson(resp, "{\"ready\":true}");
-                }
                 default -> resp.sendError(HttpServletResponse.SC_NOT_FOUND);
             }
         } catch (RoomException e) {
@@ -146,6 +143,7 @@ public class RoomServlet extends HttpServlet {
           .append(",\"startHp\":").append(room.getStartHp())
           .append(",\"status\":").append(JsonUtil.quote(room.getStatus()))
           .append("},\"meIsHost\":").append(room.getHostUserId() == myUserId)
+          .append(",\"gameId\":").append(gameIdJson(room))
           .append(",\"players\":[");
         for (int i = 0; i < players.size(); i++) {
             RoomPlayerVO p = players.get(i);
@@ -161,6 +159,15 @@ public class RoomServlet extends HttpServlet {
               .append('}');
         }
         return sb.append("]}").toString();
+    }
+
+    /** 게임 중이면 진행 중인 게임 id (대기실 화면이 게임 화면으로 넘어갈 때 쓴다) */
+    private String gameIdJson(RoomVO room) throws SQLException {
+        if (!"PLAYING".equals(room.getStatus())) {
+            return "null";
+        }
+        Long gameId = gameService.findPlayingGameId(room.getRoomId());
+        return gameId == null ? "null" : gameId.toString();
     }
 
     // ---------- 도우미 ----------

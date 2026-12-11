@@ -264,18 +264,22 @@ public class RoomService {
             if (room == null) {
                 throw new RoomException("방이 없습니다.");
             }
-            requireHost(room, userId);
-            if (!WAITING.equals(room.getStatus())) {
-                throw new RoomException("이미 게임이 진행 중입니다.");
-            }
-            List<RoomPlayerVO> players = roomPlayerDAO.findByRoom(conn, roomId);
-            if (players.size() < GameConfig.MIN_PLAYERS) {
-                throw new RoomException("사람과 컴퓨터를 합쳐 " + GameConfig.MIN_PLAYERS + "명 이상이어야 시작할 수 있습니다.");
-            }
-            List<String> noGod = players.stream().filter(p -> p.getGod() == null).map(RoomPlayerVO::getNickname).toList();
-            if (!noGod.isEmpty()) {
-                throw new RoomException("아직 신을 고르지 않은 사람이 있습니다: " + String.join(", ", noGod));
-            }
+            validateStartable(room, roomPlayerDAO.findByRoom(conn, roomId), userId);
+        }
+    }
+
+    /** 시작 조건 검사 본체. GameService가 방을 잠근 트랜잭션 안에서도 같은 검사를 쓴다. */
+    void validateStartable(RoomVO room, List<RoomPlayerVO> players, long userId) throws RoomException {
+        requireHost(room, userId);
+        if (!WAITING.equals(room.getStatus())) {
+            throw new RoomException("이미 게임이 진행 중입니다.");
+        }
+        if (players.size() < GameConfig.MIN_PLAYERS) {
+            throw new RoomException("사람과 컴퓨터를 합쳐 " + GameConfig.MIN_PLAYERS + "명 이상이어야 시작할 수 있습니다.");
+        }
+        List<String> noGod = players.stream().filter(p -> p.getGod() == null).map(RoomPlayerVO::getNickname).toList();
+        if (!noGod.isEmpty()) {
+            throw new RoomException("아직 신을 고르지 않은 사람이 있습니다: " + String.join(", ", noGod));
         }
     }
 

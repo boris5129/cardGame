@@ -23,6 +23,11 @@ public final class GameConfig {
     /** 방 제목 최대 길이 (rooms.title VARCHAR(50)) */
     public static final int ROOM_TITLE_MAX = 50;
 
+    /** 손패 장수 */
+    public static final int HAND_SIZE = 5;
+    /** 턴 제한 시간(초). 시간 초과 자동 처리는 9단계에서 추가한다 */
+    public static final int TURN_SECONDS = 15;
+
     /** 봇 닉네임 접두어 (봇1~봇7) */
     public static final String BOT_NICKNAME_PREFIX = "봇";
 
