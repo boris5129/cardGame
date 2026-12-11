@@ -22,6 +22,7 @@ import jakarta.servlet.http.HttpServletResponse;
  * 로비와 방 요청 처리. 규칙은 RoomService가 판단하고 여기서는 요청·응답만 다룬다.
  * 화면: GET /lobby, GET /room/view?roomId=
  * JSON: GET /room/list, GET /room/players?roomId=, POST /room/create, /room/join, /room/leave
+ * 대기실 JSON: POST /room/god, /room/addBot, /room/removeBot, /room/startHp, /room/start
  */
 @WebServlet({"/lobby", "/room/*"})
 public class RoomServlet extends HttpServlet {
@@ -38,7 +39,7 @@ public class RoomServlet extends HttpServlet {
                 case "/lobby" -> req.getRequestDispatcher("/WEB-INF/views/lobby.jsp").forward(req, resp);
                 case "/view" -> req.getRequestDispatcher("/WEB-INF/views/room.jsp").forward(req, resp);
                 case "/list" -> writeJson(resp, listJson(loginUser(req)));
-                case "/players" -> writeJson(resp, playersJson(parseLong(req, "roomId")));
+                case "/players" -> writeJson(resp, playersJson(parseLong(req, "roomId"), loginUser(req).getUserId()));
                 default -> resp.sendError(HttpServletResponse.SC_NOT_FOUND);
             }
         } catch (NumberFormatException e) {
@@ -68,6 +69,27 @@ public class RoomServlet extends HttpServlet {
                 case "/leave" -> {
                     roomService.leaveRoom(userId, parseLong(req, "roomId"));
                     writeJson(resp, "{\"ok\":true}");
+                }
+                case "/god" -> {
+                    roomService.selectGod(userId, parseLong(req, "roomId"), req.getParameter("god"));
+                    writeJson(resp, "{\"ok\":true}");
+                }
+                case "/addBot" -> {
+                    roomService.addBot(userId, parseLong(req, "roomId"));
+                    writeJson(resp, "{\"ok\":true}");
+                }
+                case "/removeBot" -> {
+                    roomService.removeBot(userId, parseLong(req, "roomId"));
+                    writeJson(resp, "{\"ok\":true}");
+                }
+                case "/startHp" -> {
+                    roomService.updateStartHp(userId, parseLong(req, "roomId"), parseInt(req, "startHp"));
+                    writeJson(resp, "{\"ok\":true}");
+                }
+                case "/start" -> {
+                    // 4단계: 시작 조건 검사까지만. 게임 생성은 5단계에서 연결한다
+                    roomService.checkStart(userId, parseLong(req, "roomId"));
+                    writeJson(resp, "{\"ready\":true}");
                 }
                 default -> resp.sendError(HttpServletResponse.SC_NOT_FOUND);
             }
@@ -110,7 +132,7 @@ public class RoomServlet extends HttpServlet {
         return sb.toString();
     }
 
-    private String playersJson(long roomId) throws SQLException {
+    private String playersJson(long roomId, long myUserId) throws SQLException {
         RoomVO room = roomService.getRoom(roomId);
         if (room == null) {
             return "{\"room\":null,\"players\":[]}";
@@ -123,7 +145,8 @@ public class RoomServlet extends HttpServlet {
           .append(",\"botCount\":").append(room.getBotCount())
           .append(",\"startHp\":").append(room.getStartHp())
           .append(",\"status\":").append(JsonUtil.quote(room.getStatus()))
-          .append("},\"players\":[");
+          .append("},\"meIsHost\":").append(room.getHostUserId() == myUserId)
+          .append(",\"players\":[");
         for (int i = 0; i < players.size(); i++) {
             RoomPlayerVO p = players.get(i);
             if (i > 0) {
@@ -133,6 +156,8 @@ public class RoomServlet extends HttpServlet {
               .append(",\"nickname\":").append(JsonUtil.quote(p.getNickname()))
               .append(",\"isBot\":").append(p.isBot())
               .append(",\"isHost\":").append(p.getUserId() != null && p.getUserId() == room.getHostUserId())
+              .append(",\"isMe\":").append(p.getUserId() != null && p.getUserId() == myUserId)
+              .append(",\"god\":").append(JsonUtil.quote(p.getGod()))
               .append('}');
         }
         return sb.append("]}").toString();

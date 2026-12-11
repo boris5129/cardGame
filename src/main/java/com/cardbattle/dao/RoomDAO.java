@@ -72,6 +72,25 @@ public class RoomDAO {
         }
     }
 
+    /** 컴퓨터 수와 전체 인원을 함께 바꾼다 (사람 자리 수는 그대로). */
+    public void updateBotCount(Connection conn, long roomId, int botCount, int maxPlayers) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "UPDATE rooms SET bot_count = ?, max_players = ? WHERE room_id = ?")) {
+            ps.setInt(1, botCount);
+            ps.setInt(2, maxPlayers);
+            ps.setLong(3, roomId);
+            ps.executeUpdate();
+        }
+    }
+
+    public void updateStartHp(Connection conn, long roomId, int startHp) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement("UPDATE rooms SET start_hp = ? WHERE room_id = ?")) {
+            ps.setInt(1, startHp);
+            ps.setLong(2, roomId);
+            ps.executeUpdate();
+        }
+    }
+
     /** 방을 지운다. room_players는 ON DELETE CASCADE로 함께 지워진다. */
     public void delete(Connection conn, long roomId) throws SQLException {
         try (PreparedStatement ps = conn.prepareStatement("DELETE FROM rooms WHERE room_id = ?")) {

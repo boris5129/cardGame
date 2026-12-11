@@ -18,7 +18,7 @@ public class RoomPlayerDAO {
             "p.room_player_id, p.room_id, p.user_id, p.is_bot, p.seat_no, p.nickname, p.god, p.joined_at";
 
     public void insert(Connection conn, RoomPlayerVO p) throws SQLException {
-        String sql = "INSERT INTO room_players (room_id, user_id, is_bot, seat_no, nickname) VALUES (?, ?, ?, ?, ?)";
+        String sql = "INSERT INTO room_players (room_id, user_id, is_bot, seat_no, nickname, god) VALUES (?, ?, ?, ?, ?, ?)";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, p.getRoomId());
             if (p.getUserId() == null) {
@@ -29,6 +29,11 @@ public class RoomPlayerDAO {
             ps.setBoolean(3, p.isBot());
             ps.setInt(4, p.getSeatNo());
             ps.setString(5, p.getNickname());
+            if (p.getGod() == null) {
+                ps.setNull(6, Types.VARCHAR);
+            } else {
+                ps.setString(6, p.getGod());
+            }
             ps.executeUpdate();
         }
     }
@@ -65,6 +70,24 @@ public class RoomPlayerDAO {
                 "DELETE FROM room_players WHERE room_id = ? AND user_id = ?")) {
             ps.setLong(1, roomId);
             ps.setLong(2, userId);
+            ps.executeUpdate();
+        }
+    }
+
+    /** 사람 참가자의 신을 바꾼다. 바뀐 행 수를 돌려준다. */
+    public int updateGod(Connection conn, long roomId, long userId, String god) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "UPDATE room_players SET god = ? WHERE room_id = ? AND user_id = ?")) {
+            ps.setString(1, god);
+            ps.setLong(2, roomId);
+            ps.setLong(3, userId);
+            return ps.executeUpdate();
+        }
+    }
+
+    public void deleteById(Connection conn, long roomPlayerId) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement("DELETE FROM room_players WHERE room_player_id = ?")) {
+            ps.setLong(1, roomPlayerId);
             ps.executeUpdate();
         }
     }

@@ -5,6 +5,7 @@ import java.sql.SQLException;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
 
 import com.cardbattle.dao.RoomDAO;
 import com.cardbattle.dao.RoomPlayerDAO;
@@ -13,12 +14,14 @@ import com.cardbattle.dto.RoomPlayerVO;
 import com.cardbattle.dto.RoomVO;
 import com.cardbattle.dto.UserVO;
 import com.cardbattle.game.GameConfig;
+import com.cardbattle.game.God;
 import com.cardbattle.util.DBUtil;
 
 /**
  * 방 생성·입장·퇴장과 방장 위임 (CLAUDE.md 5.1).
  * 좌석: 방장은 0번, 봇은 마지막 좌석부터 채우고, 사람은 비어 있는 가장 작은 번호에 앉는다.
- * 봇 추가·제거와 신 선택은 4단계(대기실)에서 추가한다.
+ * 대기실(4단계): 신 선택, 방장의 봇 추가·제거와 시작 HP 변경, 시작 조건 검사.
+ * 봇 추가·제거는 사람 자리 수를 그대로 두고 전체 인원을 함께 늘리고 줄인다 (5.1).
  */
 public class RoomService {
 
@@ -190,6 +193,92 @@ public class RoomService {
         }
     }
 
+    // ---------- 대기실 (4단계) ----------
+
+    /** 내 신을 고르거나 바꾼다. 같은 신을 여럿이 골라도 된다. */
+    public void selectGod(long userId, long roomId, String god) throws RoomException, SQLException {
+        God parsed = God.parse(god);
+        if (parsed == null) {
+            throw new RoomException("신을 올바르게 골라 주세요.");
+        }
+        inTransaction(conn -> {
+            RoomVO room = lockWaitingRoom(conn, roomId);
+            requireMember(conn, room, userId);
+            roomPlayerDAO.updateGod(conn, roomId, userId, parsed.name());
+        });
+    }
+
+    /** 방장이 봇을 1명 추가한다. 봇 수 +1, 전체 인원 +1 (최대 8명). */
+    public void addBot(long userId, long roomId) throws RoomException, SQLException {
+        inTransaction(conn -> {
+            RoomVO room = lockWaitingRoom(conn, roomId);
+            requireHost(room, userId);
+            int maxPlayers = room.getMaxPlayers() + 1;
+            int botCount = room.getBotCount() + 1;
+            if (maxPlayers > GameConfig.MAX_PLAYERS || botCount > GameConfig.MAX_BOTS) {
+                throw new RoomException("전체 인원은 " + GameConfig.MAX_PLAYERS + "명을 넘을 수 없습니다.");
+            }
+            List<RoomPlayerVO> players = roomPlayerDAO.findByRoom(conn, roomId);
+            roomDAO.updateBotCount(conn, roomId, botCount, maxPlayers);
+            roomPlayerDAO.insert(conn, bot(roomId, nextBotNumber(players), firstEmptySeat(players, maxPlayers)));
+        });
+    }
+
+    /** 방장이 가장 나중 번호의 봇을 1명 뺀다. 봇 수 -1, 전체 인원 -1 (최소 2명). */
+    public void removeBot(long userId, long roomId) throws RoomException, SQLException {
+        inTransaction(conn -> {
+            RoomVO room = lockWaitingRoom(conn, roomId);
+            requireHost(room, userId);
+            List<RoomPlayerVO> players = roomPlayerDAO.findByRoom(conn, roomId);
+            RoomPlayerVO lastBot = players.stream().filter(RoomPlayerVO::isBot)
+                    .max((a, b) -> Integer.compare(botNumber(a), botNumber(b))).orElse(null);
+            if (lastBot == null) {
+                throw new RoomException("뺄 컴퓨터가 없습니다.");
+            }
+            int maxPlayers = room.getMaxPlayers() - 1;
+            if (maxPlayers < GameConfig.MIN_PLAYERS) {
+                throw new RoomException("전체 인원은 " + GameConfig.MIN_PLAYERS + "명 이상이어야 합니다.");
+            }
+            roomPlayerDAO.deleteById(conn, lastBot.getRoomPlayerId());
+            roomDAO.updateBotCount(conn, roomId, room.getBotCount() - 1, maxPlayers);
+        });
+    }
+
+    /** 방장이 시작 HP를 바꾼다 (20~99). */
+    public void updateStartHp(long userId, long roomId, int startHp) throws RoomException, SQLException {
+        validateStartHp(startHp);
+        inTransaction(conn -> {
+            RoomVO room = lockWaitingRoom(conn, roomId);
+            requireHost(room, userId);
+            roomDAO.updateStartHp(conn, roomId, startHp);
+        });
+    }
+
+    /**
+     * 게임을 시작할 수 있는지 검사한다: 방장만, 대기 중, 실제 인원 2명 이상, 전원 신 선택.
+     * 빈 사람 자리는 시작할 때 없어진다 (5.1). 게임 생성은 5단계에서 이 검사 뒤에 붙인다.
+     */
+    public void checkStart(long userId, long roomId) throws RoomException, SQLException {
+        try (Connection conn = DBUtil.getConnection()) {
+            RoomVO room = roomDAO.findById(conn, roomId);
+            if (room == null) {
+                throw new RoomException("방이 없습니다.");
+            }
+            requireHost(room, userId);
+            if (!WAITING.equals(room.getStatus())) {
+                throw new RoomException("이미 게임이 진행 중입니다.");
+            }
+            List<RoomPlayerVO> players = roomPlayerDAO.findByRoom(conn, roomId);
+            if (players.size() < GameConfig.MIN_PLAYERS) {
+                throw new RoomException("사람과 컴퓨터를 합쳐 " + GameConfig.MIN_PLAYERS + "명 이상이어야 시작할 수 있습니다.");
+            }
+            List<String> noGod = players.stream().filter(p -> p.getGod() == null).map(RoomPlayerVO::getNickname).toList();
+            if (!noGod.isEmpty()) {
+                throw new RoomException("아직 신을 고르지 않은 사람이 있습니다: " + String.join(", ", noGod));
+            }
+        }
+    }
+
     // ---------- 검증 ----------
 
     private String validateTitle(String title) throws RoomException {
@@ -224,6 +313,75 @@ public class RoomService {
     }
 
     // ---------- 도우미 ----------
+
+    /** 트랜잭션 안에서 실행할 작업 */
+    private interface TxWork {
+        void run(Connection conn) throws RoomException, SQLException;
+    }
+
+    private void inTransaction(TxWork work) throws RoomException, SQLException {
+        Connection conn = DBUtil.getConnection();
+        try {
+            conn.setAutoCommit(false);
+            work.run(conn);
+            conn.commit();
+        } catch (RoomException | SQLException | RuntimeException e) {
+            DBUtil.rollbackQuietly(conn);
+            throw e;
+        } finally {
+            close(conn);
+        }
+    }
+
+    /** 대기 중인 방을 잠그고 읽는다. 없거나 게임 중이면 거부한다. */
+    private RoomVO lockWaitingRoom(Connection conn, long roomId) throws RoomException, SQLException {
+        RoomVO room = roomDAO.findByIdForUpdate(conn, roomId);
+        if (room == null) {
+            throw new RoomException("방이 없습니다.");
+        }
+        if (!WAITING.equals(room.getStatus())) {
+            throw new RoomException("게임이 진행 중이라 바꿀 수 없습니다.");
+        }
+        return room;
+    }
+
+    private void requireHost(RoomVO room, long userId) throws RoomException {
+        if (room.getHostUserId() != userId) {
+            throw new RoomException("방장만 할 수 있습니다.");
+        }
+    }
+
+    private void requireMember(Connection conn, RoomVO room, long userId) throws RoomException, SQLException {
+        boolean member = roomPlayerDAO.findByRoom(conn, room.getRoomId()).stream()
+                .anyMatch(p -> Long.valueOf(userId).equals(p.getUserId()));
+        if (!member) {
+            throw new RoomException("이 방의 참가자가 아닙니다.");
+        }
+    }
+
+    /** 봇 닉네임(봇N)의 번호. 형식이 다르면 0. */
+    private static int botNumber(RoomPlayerVO p) {
+        try {
+            return Integer.parseInt(p.getNickname().substring(GameConfig.BOT_NICKNAME_PREFIX.length()));
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
+
+    /** 아직 쓰지 않은 가장 작은 봇 번호 */
+    private static int nextBotNumber(List<RoomPlayerVO> players) {
+        Set<Integer> used = new HashSet<>();
+        for (RoomPlayerVO p : players) {
+            if (p.isBot()) {
+                used.add(botNumber(p));
+            }
+        }
+        int n = 1;
+        while (used.contains(n)) {
+            n++;
+        }
+        return n;
+    }
 
     private UserVO requireUser(Connection conn, long userId) throws SQLException, RoomException {
         UserVO user = userDAO.findById(conn, userId);
@@ -263,6 +421,9 @@ public class RoomService {
         p.setBot(true);
         p.setSeatNo(seat);
         p.setNickname(GameConfig.BOT_NICKNAME_PREFIX + number);
+        // 컴퓨터의 신은 자리에 들어갈 때 무작위로 정한다 (5.2)
+        God[] gods = God.values();
+        p.setGod(gods[ThreadLocalRandom.current().nextInt(gods.length)].name());
         return p;
     }
 
