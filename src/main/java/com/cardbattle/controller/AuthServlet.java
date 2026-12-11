@@ -66,7 +66,7 @@ public class AuthServlet extends HttpServlet {
         // 세션 고정 공격을 막기 위해 로그인 시 세션 ID를 바꾼다
         req.changeSessionId();
         session.setAttribute(AuthFilter.LOGIN_USER, user);
-        resp.sendRedirect(req.getContextPath() + "/");
+        resp.sendRedirect(req.getContextPath() + "/lobby");
     }
 
     private void logout(HttpServletRequest req, HttpServletResponse resp) throws IOException {

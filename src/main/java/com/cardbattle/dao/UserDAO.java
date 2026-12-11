@@ -23,6 +23,18 @@ public class UserDAO {
         }
     }
 
+    /** user_id로 회원을 찾는다. 없으면 null. */
+    public UserVO findById(Connection conn, long userId) throws SQLException {
+        String sql = "SELECT user_id, login_id, password_hash, nickname, total_games, wins, created_at "
+                + "FROM users WHERE user_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, userId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? map(rs) : null;
+            }
+        }
+    }
+
     private UserVO map(ResultSet rs) throws SQLException {
         UserVO u = new UserVO();
         u.setUserId(rs.getLong("user_id"));
