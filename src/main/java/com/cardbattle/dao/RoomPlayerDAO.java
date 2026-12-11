@@ -106,4 +106,14 @@ public class RoomPlayerDAO {
         p.setJoinedAt(joined == null ? null : joined.toLocalDateTime());
         return p;
     }
+
+    /** 게임 중 이탈한 사람의 자리를 컴퓨터로 바꾼다 (신은 그대로) */
+    public void convertToBot(Connection conn, long roomPlayerId, String nickname) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "UPDATE room_players SET user_id = NULL, is_bot = TRUE, nickname = ? WHERE room_player_id = ?")) {
+            ps.setString(1, nickname);
+            ps.setLong(2, roomPlayerId);
+            ps.executeUpdate();
+        }
+    }
 }

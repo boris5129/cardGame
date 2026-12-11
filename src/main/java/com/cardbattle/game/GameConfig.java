@@ -39,6 +39,11 @@ public final class GameConfig {
     public static final int BOT_TURN_DELAY_MAX_MS = 2000;
     /** 봇 방어 선택 지연: 1초 */
     public static final int BOT_RESPONSE_DELAY_MS = 1000;
+
+    /** 폴링이 이 시간(초) 넘게 없으면 이탈 (5.9) */
+    public static final int POLL_TIMEOUT_SECONDS = 20;
+    /** 자기 턴 시간 초과가 연속 이 횟수면 이탈 (5.9) */
+    public static final int MAX_CONSECUTIVE_TIMEOUTS = 3;
     /** 실드 최대치 (시작 HP 보정을 하지 않는다) */
     public static final int SHIELD_MAX = 10;
 

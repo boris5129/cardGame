@@ -32,7 +32,7 @@ public class GamePlayerDAO {
     /** 게임 참가자를 좌석 순서로, 닉네임·봇 여부·회원 id와 함께 돌려준다. */
     public List<GamePlayerVO> findByGame(Connection conn, long gameId) throws SQLException {
         String sql = "SELECT gp.game_id, gp.room_player_id, gp.seat_no, gp.hp, gp.shield, gp.god, gp.god_used, gp.guard, "
-                + "gp.alive, gp.rank_no, rp.nickname, rp.is_bot, rp.user_id "
+                + "gp.alive, gp.rank_no, gp.left_user_id, rp.nickname, rp.is_bot, rp.user_id "
                 + "FROM game_players gp JOIN room_players rp ON rp.room_player_id = gp.room_player_id "
                 + "WHERE gp.game_id = ? ORDER BY gp.seat_no";
         List<GamePlayerVO> list = new ArrayList<>();
@@ -52,6 +52,8 @@ public class GamePlayerDAO {
                     p.setAlive(rs.getBoolean("alive"));
                     int rank = rs.getInt("rank_no");
                     p.setRankNo(rs.wasNull() ? null : rank);
+                    long left = rs.getLong("left_user_id");
+                    p.setLeftUserId(rs.wasNull() ? null : left);
                     p.setNickname(rs.getString("nickname"));
                     p.setBot(rs.getBoolean("is_bot"));
                     long userId = rs.getLong("user_id");
@@ -84,6 +86,17 @@ public class GamePlayerDAO {
                 ps.addBatch();
             }
             ps.executeBatch();
+        }
+    }
+
+    /** 이탈한 사람이 컴퓨터에게 넘긴 자리로 표시한다 */
+    public void markLeft(Connection conn, long gameId, long roomPlayerId, long userId) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "UPDATE game_players SET left_user_id = ? WHERE game_id = ? AND room_player_id = ?")) {
+            ps.setLong(1, userId);
+            ps.setLong(2, gameId);
+            ps.setLong(3, roomPlayerId);
+            ps.executeUpdate();
         }
     }
 }

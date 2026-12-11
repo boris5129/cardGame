@@ -373,7 +373,7 @@ public class RoomService {
     }
 
     /** 아직 쓰지 않은 가장 작은 봇 번호 */
-    private static int nextBotNumber(List<RoomPlayerVO> players) {
+    static int nextBotNumber(List<RoomPlayerVO> players) {
         Set<Integer> used = new HashSet<>();
         for (RoomPlayerVO p : players) {
             if (p.isBot()) {

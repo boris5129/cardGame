@@ -155,6 +155,25 @@ public class GameDAO {
         return list;
     }
 
+    /** 진행 중 게임의 사람 참가자 (접속 끊김 확인용) */
+    public record PlayingHuman(long gameId, long userId) {
+    }
+
+    public List<PlayingHuman> findPlayingHumans(Connection conn) throws SQLException {
+        String sql = "SELECT g.game_id, rp.user_id FROM games g "
+                + "JOIN game_players gp ON gp.game_id = g.game_id "
+                + "JOIN room_players rp ON rp.room_player_id = gp.room_player_id "
+                + "WHERE g.status = 'PLAYING' AND rp.user_id IS NOT NULL ORDER BY g.game_id";
+        List<PlayingHuman> list = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                list.add(new PlayingHuman(rs.getLong(1), rs.getLong(2)));
+            }
+        }
+        return list;
+    }
+
     /** 방에서 진행 중인 게임의 id. 없으면 null. */
     public Long findPlayingIdByRoom(Connection conn, long roomId) throws SQLException {
         String sql = "SELECT game_id FROM games WHERE room_id = ? AND status = 'PLAYING' ORDER BY game_id DESC LIMIT 1";

@@ -22,7 +22,7 @@ import jakarta.servlet.http.HttpServletResponse;
  * 화면: GET /game/view?gameId=
  * JSON: POST /game/start (roomId), GET /game/state?gameId=&since=,
  *       POST /game/play (gameId, gameCardId, targetSeat, magicGameCardId, swapGameCardId, useGod, godTargetSeat),
- *       POST /game/respond (gameId, choice=BLOCK|TAKE, magicGameCardId)
+ *       POST /game/respond (gameId, choice=BLOCK|TAKE, magicGameCardId), POST /game/leave (gameId)
  * 요청자의 좌석은 로그인 정보로 서버가 정한다. 클라이언트가 보낸 좌석·턴 정보는 믿지 않는다.
  */
 @WebServlet("/game/*")
@@ -79,6 +79,10 @@ public class GameServlet extends HttpServlet {
                     }
                     gameService.respond(userId, requiredLong(req, "gameId"), "BLOCK".equals(choice),
                             optionalLong(req, "magicGameCardId"));
+                    writeJson(resp, "{\"ok\":true}");
+                }
+                case "/leave" -> {
+                    gameService.leaveGame(userId, requiredLong(req, "gameId"));
                     writeJson(resp, "{\"ok\":true}");
                 }
                 default -> resp.sendError(HttpServletResponse.SC_NOT_FOUND);

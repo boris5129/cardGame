@@ -21,12 +21,15 @@
    ```
    mysql -u root -p --default-character-set=utf8mb4 cardbattle < sql/migration/V2__planning_confirmed.sql
    mysql -u root -p --default-character-set=utf8mb4 cardbattle < sql/migration/V3__response_pending.sql
+   mysql -u root -p --default-character-set=utf8mb4 cardbattle < sql/migration/V4__leave_takeover.sql
    mysql -u root -p --default-character-set=utf8mb4 cardbattle < sql/data.sql
    mysql -u root -p --default-character-set=utf8mb4 cardbattle < sql/test_accounts.sql
    ```
-   2~7단계 스키마로 만든 DB가 있으면 V3만 실행한다 (8단계에서 추가된 방어 선택 대기 컬럼)
+   2~7단계 스키마로 만든 DB가 있으면 V3와 V4를, 8~11단계 스키마면 V4만 실행한다
+   (V3: 8단계 방어 선택 대기 컬럼, V4: 12단계 이탈 자리 표시 컬럼)
    ```
    mysql -u root -p --default-character-set=utf8mb4 cardbattle < sql/migration/V3__response_pending.sql
+   mysql -u root -p --default-character-set=utf8mb4 cardbattle < sql/migration/V4__leave_takeover.sql
    ```
 3. `src/main/webapp/META-INF/context.xml`의 username/password를 1번 계정으로 맞춘다
 4. MySQL 드라이버 `mysql-connector-j-8.4.0.jar`를 Tomcat의 `lib` 폴더에 복사한다

@@ -30,6 +30,7 @@ public class GameState {
     private PendingAttack pending;  // RESPONSE 단계에서 처리 대기 중인 공격
     private Map<Integer, Response> responses = new LinkedHashMap<>();  // 좌석 → 방어 선택
     private boolean finished;
+    private boolean abandoned;      // 사람이 모두 이탈해 끝난 게임 (승자 없음)
     private Integer winnerSeat;
     private List<String> logs = new ArrayList<>();
 
@@ -63,6 +64,8 @@ public class GameState {
     public void setResponses(Map<Integer, Response> responses) { this.responses = responses; }
     public boolean isFinished() { return finished; }
     public void setFinished(boolean finished) { this.finished = finished; }
+    public boolean isAbandoned() { return abandoned; }
+    public void setAbandoned(boolean abandoned) { this.abandoned = abandoned; }
     public Integer getWinnerSeat() { return winnerSeat; }
     public void setWinnerSeat(Integer winnerSeat) { this.winnerSeat = winnerSeat; }
     public List<String> getLogs() { return logs; }

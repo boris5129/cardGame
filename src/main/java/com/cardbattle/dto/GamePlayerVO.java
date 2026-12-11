@@ -16,6 +16,7 @@ public class GamePlayerVO {
     private boolean guard;
     private boolean alive;
     private Integer rankNo;
+    private Long leftUserId;    // 이탈해 이 자리를 컴퓨터에게 넘긴 사람
 
     private String nickname;
     private boolean bot;
@@ -41,6 +42,8 @@ public class GamePlayerVO {
     public void setAlive(boolean alive) { this.alive = alive; }
     public Integer getRankNo() { return rankNo; }
     public void setRankNo(Integer rankNo) { this.rankNo = rankNo; }
+    public Long getLeftUserId() { return leftUserId; }
+    public void setLeftUserId(Long leftUserId) { this.leftUserId = leftUserId; }
     public String getNickname() { return nickname; }
     public void setNickname(String nickname) { this.nickname = nickname; }
     public boolean isBot() { return bot; }

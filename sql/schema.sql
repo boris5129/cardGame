@@ -101,6 +101,7 @@ CREATE TABLE game_players (
   guard          BOOLEAN NOT NULL DEFAULT FALSE,  -- 빛의 신 수호 효과: 다음 공격 1회 무효
   alive          BOOLEAN NOT NULL DEFAULT TRUE,
   rank_no        TINYINT NULL,              -- 탈락/종료 시 순위 (1등이 1)
+  left_user_id   BIGINT NULL,               -- 게임 중 이탈해 이 자리를 컴퓨터에게 넘긴 사람 (없으면 NULL)
   PRIMARY KEY (game_id, room_player_id),
   UNIQUE (game_id, seat_no),
   FOREIGN KEY (game_id) REFERENCES games(game_id) ON DELETE CASCADE,

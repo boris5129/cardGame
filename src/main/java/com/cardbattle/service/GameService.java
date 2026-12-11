@@ -73,6 +73,10 @@ public class GameService {
      */
     private static final Map<Long, GameStateView.Played> LAST_PLAYED = new ConcurrentHashMap<>();
     private static final int LOG_LINES = 20;
+    /** 마지막 폴링 시각 ("게임:회원" → 밀리초). 접속 끊김(20초) 판단용, 서버 메모리에만 둔다 */
+    private static final Map<String, Long> LAST_POLL = new ConcurrentHashMap<>();
+    /** 연속 턴 시간 초과 횟수 ("게임:회원" → 횟수). 서버 메모리에만 둔다 */
+    private static final Map<String, Integer> TIMEOUTS = new ConcurrentHashMap<>();
 
     /**
      * 방장이 게임을 시작한다 (5.2).
@@ -175,7 +179,11 @@ public class GameService {
                 throw new GameException("게임이 없습니다.");
             }
             List<GamePlayerVO> players = gamePlayerDAO.findByGame(conn, gameId);
+            if (players.stream().anyMatch(p -> Long.valueOf(userId).equals(p.getLeftUserId()))) {
+                throw new GameException("게임에서 나간 것으로 처리되었습니다. 로비로 돌아가 주세요.");
+            }
             GamePlayerVO me = findMe(players, userId);
+            LAST_POLL.put(key(gameId, userId), System.currentTimeMillis());
             if (since != null && since == game.getStateVersion()) {
                 return null;
             }
@@ -245,11 +253,13 @@ public class GameService {
      * 낼 수 있는 메인 카드가 하나도 없으면 고른 카드 1장을 버리고 턴을 넘긴다 (5.3).
      */
     public void playCard(long userId, long gameId, PlayCommand cmd) throws GameException, SQLException {
-        mutate(gameId, userId, (g, seat, game) -> {
+        mutate(gameId, userId, (g, seat, game, conn) -> {
             // 마감 시간 검증은 서버 시계 기준 (턴 단계에서만, 방어 선택 단계는 규칙 처리에서 거부된다)
             if ("TURN".equals(g.getPhase()) && seat == g.getCurrentSeat() && game.getDeadlineRemainingMs() <= 0) {
                 throw new RuleException("제한 시간이 지났습니다.");
             }
+            // 직접 카드를 내면 연속 시간 초과 횟수를 0으로
+            TIMEOUTS.remove(key(gameId, userId));
             boolean noMainCard = g.hand(seat).stream().noneMatch(c -> CardRules.isMainCard(c.card()));
             if (noMainCard && "TURN".equals(g.getPhase()) && !g.isFinished()) {
                 resolver.discardAndPass(g, seat, cmd.gameCardId());
@@ -285,7 +295,7 @@ public class GameService {
      * 사람과 같은 CardEffectResolver 검증을 거친다. 행동했으면 true.
      */
     boolean processBotTurn(long gameId) throws GameException, SQLException {
-        return mutate(gameId, null, (g, seat, game) -> {
+        return mutate(gameId, null, (g, seat, game, conn) -> {
             if (g.isFinished()) {
                 return false;
             }
@@ -323,7 +333,7 @@ public class GameService {
 
     /** 방어 선택 (2절 방어 선택 처리). block=false면 받기. */
     public void respond(long userId, long gameId, boolean block, Long magicGameCardId) throws GameException, SQLException {
-        mutate(gameId, userId, (g, seat, game) -> {
+        mutate(gameId, userId, (g, seat, game, conn) -> {
             RespondRequest r = new RespondRequest();
             r.setSeat(seat);
             r.setBlock(block);
@@ -357,23 +367,141 @@ public class GameService {
      * TURN이면 자동 제출, RESPONSE면 아직 고르지 않은 대상을 받기로 처리한다.
      */
     private boolean processTimeout(long gameId) throws GameException, SQLException {
-        return mutate(gameId, null, (g, seat, game) -> {
+        return mutate(gameId, null, (g, seat, game, conn) -> {
             if (g.isFinished() || game.getDeadlineRemainingMs() > 0) {
                 return false;
             }
             if ("RESPONSE".equals(g.getPhase())) {
                 resolver.timeoutResponses(g);
-            } else {
-                resolver.autoPlay(g);
+                return true;
+            }
+            int current = g.getCurrentSeat();
+            GamePlayerVO p = g.player(current);
+            resolver.autoPlay(g);
+            // 자기 턴 시간 초과가 연속 3회면 자리 비움으로 보고 이탈 처리 (5.9)
+            if (!p.isBot() && p.getUserId() != null && !g.isFinished()) {
+                int count = TIMEOUTS.merge(key(game.getGameId(), p.getUserId()), 1, Integer::sum);
+                if (count >= GameConfig.MAX_CONSECUTIVE_TIMEOUTS) {
+                    leaveSeat(conn, game, g, current, "연속 " + count + "회 시간 초과로 자리 비움 처리되었습니다");
+                }
             }
             return true;
         });
     }
 
+    // =====================================================================
+    // 이탈 (12단계, 5.9)
+    // =====================================================================
+
+    /** 게임 화면의 [나가기]: 바로 이탈 처리한다. */
+    public void leaveGame(long userId, long gameId) throws GameException, SQLException {
+        mutate(gameId, userId, (g, seat, game, conn) -> {
+            leaveSeat(conn, game, g, seat, "나갔습니다");
+            return true;
+        });
+    }
+
+    /** 폴링이 20초 넘게 없는 사람을 이탈 처리하고, 처리한 사람 수를 돌려준다 (스케줄러가 부른다). */
+    public int processDisconnects() throws SQLException {
+        List<GameDAO.PlayingHuman> humans;
+        try (Connection conn = DBUtil.getConnection()) {
+            humans = gameDAO.findPlayingHumans(conn);
+        }
+        long now = System.currentTimeMillis();
+        int left = 0;
+        for (GameDAO.PlayingHuman h : humans) {
+            String key = key(h.gameId(), h.userId());
+            // 서버를 다시 켠 직후처럼 기록이 없으면 지금부터 센다
+            long last = LAST_POLL.computeIfAbsent(key, k -> now);
+            if (now - last <= GameConfig.POLL_TIMEOUT_SECONDS * 1000L) {
+                continue;
+            }
+            try {
+                boolean done = mutate(h.gameId(), null, (g, seat, game, conn) -> {
+                    GamePlayerVO p = g.getPlayers().stream()
+                            .filter(x -> Long.valueOf(h.userId()).equals(x.getUserId())).findFirst().orElse(null);
+                    if (p == null) {
+                        return false;
+                    }
+                    leaveSeat(conn, game, g, p.getSeatNo(), "접속이 끊겼습니다");
+                    return true;
+                });
+                if (done) {
+                    left++;
+                }
+            } catch (GameException e) {
+                // 그 사이 게임이 끝났으면 넘어간다
+            }
+        }
+        return left;
+    }
+
+    /** 테스트용: 마지막 폴링 시각을 정한다 */
+    static void markPolled(long gameId, long userId, long millis) {
+        LAST_POLL.put(key(gameId, userId), millis);
+    }
+
+    private static String key(long gameId, long userId) {
+        return gameId + ":" + userId;
+    }
+
+    /**
+     * 한 사람을 이탈 처리한다 (같은 트랜잭션): 꼴등 패배 기록(시작 인원 − 앞서 이탈한 수), 자리는 컴퓨터가 이어받고
+     * (전체 인원 유지, 봇 수 +1), 방장이면 남은 사람 중 가장 먼저 들어온 사람에게 위임한다.
+     * 남은 사람이 없으면 게임을 끝낸다 (봇끼리 계속하지 않음).
+     */
+    private void leaveSeat(Connection conn, GameVO game, GameState g, int seat, String reason)
+            throws RuleException, SQLException {
+        GamePlayerVO p = g.player(seat);
+        if (p.isBot() || p.getUserId() == null) {
+            throw new RuleException("이미 나간 자리입니다.");
+        }
+        long leaver = p.getUserId();
+        long gameId = game.getGameId();
+        long roomId = game.getRoomId();
+
+        int rank = g.getInitialPlayers() - gameResultDAO.countByGame(conn, gameId);
+        gameResultDAO.insert(conn, gameId, leaver, rank);
+        userDAO.addGameRecord(conn, leaver, false);
+
+        RoomVO room = roomDAO.findByIdForUpdate(conn, roomId);
+        List<RoomPlayerVO> roomPlayers = roomPlayerDAO.findByRoom(conn, roomId);
+        String botName = GameConfig.BOT_NICKNAME_PREFIX + RoomService.nextBotNumber(roomPlayers);
+        roomPlayerDAO.convertToBot(conn, p.getRoomPlayerId(), botName);
+        gamePlayerDAO.markLeft(conn, gameId, p.getRoomPlayerId(), leaver);
+        roomDAO.updateBotCount(conn, roomId, room.getBotCount() + 1, room.getMaxPlayers());
+
+        g.getLogs().add(p.getNickname() + "이(가) " + reason + ". " + botName + "이(가) 이어받습니다.");
+        p.setBot(true);
+        p.setUserId(null);
+        p.setLeftUserId(leaver);
+        p.setNickname(botName);
+        LAST_POLL.remove(key(gameId, leaver));
+        TIMEOUTS.remove(key(gameId, leaver));
+
+        RoomPlayerVO nextHost = roomPlayers.stream()
+                .filter(x -> !x.isBot() && x.getUserId() != null && x.getUserId() != leaver)
+                .min((a, b) -> {
+                    int byTime = a.getJoinedAt().compareTo(b.getJoinedAt());
+                    return byTime != 0 ? byTime : Long.compare(a.getRoomPlayerId(), b.getRoomPlayerId());
+                })
+                .orElse(null);
+        if (nextHost == null) {
+            g.setFinished(true);
+            g.setAbandoned(true);
+            g.setPending(null);
+            g.getResponses().clear();
+            g.setPhase("TURN");
+            g.getLogs().add("남은 사람이 없어 게임을 끝냅니다.");
+        } else if (room.getHostUserId() == leaver) {
+            roomDAO.updateHost(conn, roomId, nextHost.getUserId());
+        }
+    }
+
     /** 게임 상태를 바꾸는 처리 한 번. false를 돌려주면 바꾼 것이 없어 저장하지 않는다. */
     @FunctionalInterface
     private interface Mutation {
-        boolean apply(GameState g, int seat, GameVO game) throws RuleException;
+        boolean apply(GameState g, int seat, GameVO game, Connection conn) throws RuleException, SQLException;
     }
 
     /**
@@ -398,7 +526,7 @@ public class GameService {
             int turnBefore = g.getTurnNo();
             boolean changed;
             try {
-                changed = mutation.apply(g, seat, loaded.game());
+                changed = mutation.apply(g, seat, loaded.game(), conn);
             } catch (RuleException e) {
                 throw new GameException(e.getMessage());
             }
@@ -407,7 +535,10 @@ public class GameService {
                 return false;
             }
             store.save(conn, loaded, g, turnBefore);
-            if (g.isFinished()) {
+            if (g.isFinished() && g.isAbandoned()) {
+                // 사람이 모두 이탈: 봇끼리 계속하지 않는다. 이탈자 전적이 있으므로 방은 삭제 대신 FINISHED로 닫는다 (5.9)
+                roomDAO.updateStatus(conn, loaded.game().getRoomId(), "FINISHED");
+            } else if (g.isFinished()) {
                 finishGame(conn, loaded.game().getRoomId(), g);
             }
             conn.commit();
@@ -428,15 +559,23 @@ public class GameService {
 
     /**
      * 게임 종료 처리 (같은 트랜잭션, 5.8·5.11): 사람만 game_results에 순위를 기록하고 users 전적을 갱신한다
-     * (판수 +1, 1등만 승수 +1). 방은 WAITING으로 돌아가 같은 인원이 대기실에 남는다 (5.1).
+     * (판수 +1, 1등만 승수 +1). 이탈자 자리를 이어받은 컴퓨터는 빼고 남은 참가자를 게임 순위 순서대로
+     * 1등부터 빈틈없이 다시 매긴다 (이탈자는 나갈 때 이미 맨 아래 순위로 기록됨).
+     * 방은 WAITING으로 돌아가 같은 인원이 대기실에 남는다 (5.1).
      */
     private void finishGame(Connection conn, long roomId, GameState g) throws SQLException {
-        for (GamePlayerVO p : g.getPlayers()) {
-            if (p.isBot() || p.getUserId() == null || p.getRankNo() == null) {
+        List<GamePlayerVO> remaining = g.getPlayers().stream()
+                .filter(p -> p.getLeftUserId() == null && p.getRankNo() != null)
+                .sorted((a, b) -> Integer.compare(a.getRankNo(), b.getRankNo()))
+                .toList();
+        for (int i = 0; i < remaining.size(); i++) {
+            GamePlayerVO p = remaining.get(i);
+            if (p.isBot() || p.getUserId() == null) {
                 continue;
             }
-            gameResultDAO.insert(conn, g.getGameId(), p.getUserId(), p.getRankNo());
-            userDAO.addGameRecord(conn, p.getUserId(), p.getRankNo() == 1);
+            int rank = i + 1;
+            gameResultDAO.insert(conn, g.getGameId(), p.getUserId(), rank);
+            userDAO.addGameRecord(conn, p.getUserId(), rank == 1);
         }
         roomDAO.updateStatus(conn, roomId, "WAITING");
     }

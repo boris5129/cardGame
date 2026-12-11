@@ -73,7 +73,8 @@
             <span class="timer" id="timer">-</span>
             <span id="turnInfo"></span>
             <span id="fatigue"></span>
-            <a href="${pageContext.request.contextPath}/lobby">로비로</a>
+            <button id="leaveBtn">나가기</button>
+            <a href="${pageContext.request.contextPath}/lobby" id="lobbyLink" style="display:none">로비로</a>
         </div>
         <div id="finished"></div>
         <div class="table" id="table">
@@ -174,6 +175,8 @@ async function poll() {
     render();
   } catch (e) {
     $('error').textContent = e.message;
+    // 이탈 처리되었거나 볼 수 없는 게임이면 로비로 가는 링크를 보인다
+    $('lobbyLink').style.display = '';
   }
 }
 
@@ -466,6 +469,17 @@ $('resetBtn').addEventListener('click', () => {
 });
 $('useGod').addEventListener('change', () => render());
 $('blockBtn').addEventListener('click', () => respond('BLOCK'));
+// 게임 중 나가기: 확인 후 바로 이탈 처리 (꼴등 패배로 기록되고 자리는 컴퓨터가 이어받는다)
+$('leaveBtn').addEventListener('click', async () => {
+  if (state && state.status === 'FINISHED') { location.href = ctx + '/lobby'; return; }
+  if (!confirm('지금 나가면 꼴등 패배로 기록되고 자리는 컴퓨터가 이어받습니다. 나갈까요?')) return;
+  try {
+    await api('POST', '/game/leave', { gameId });
+    location.href = ctx + '/lobby';
+  } catch (e) {
+    $('error').textContent = e.message;
+  }
+});
 $('toRoomBtn').addEventListener('click', () => {
   location.href = ctx + '/room/view?roomId=' + state.roomId;
 });
