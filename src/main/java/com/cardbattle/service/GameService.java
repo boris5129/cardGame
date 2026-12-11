@@ -24,6 +24,7 @@ import com.cardbattle.dto.GameStateView;
 import com.cardbattle.dto.GameVO;
 import com.cardbattle.dto.RoomPlayerVO;
 import com.cardbattle.dto.RoomVO;
+import com.cardbattle.game.BotStrategy;
 import com.cardbattle.game.CardEffectResolver;
 import com.cardbattle.game.CardInstance;
 import com.cardbattle.game.CardRules;
@@ -58,6 +59,7 @@ public class GameService {
     private final GameStateStore store = new GameStateStore();
     private final TurnManager turnManager = new TurnManager();
     private final CardEffectResolver resolver = new CardEffectResolver(RANDOM);
+    private final BotStrategy botStrategy = new BotStrategy(RANDOM);
 
     /** 게임별 락: 같은 게임의 요청을 한 번에 하나씩 처리한다 (DB 행 잠금과 함께 사용) */
     private static final Map<Long, ReentrantLock> LOCKS = new ConcurrentHashMap<>();
@@ -256,15 +258,61 @@ public class GameService {
             r.setSwapCardId(cmd.swapGameCardId());
             r.setUseGod(cmd.useGod());
             r.setGodTargetSeat(cmd.godTargetSeat());
-            // 마지막으로 낸 카드 표시용 (처리 전에 대상 계산)
-            CardInstance main = g.hand(seat).stream().filter(c -> c.gameCardId() == cmd.gameCardId()).findFirst().orElse(null);
-            CardInstance magic = cmd.magicGameCardId() == null ? null
-                    : g.hand(seat).stream().filter(c -> c.gameCardId() == cmd.magicGameCardId()).findFirst().orElse(null);
-            List<Integer> targets = main == null ? List.of() : attackTargets(g, seat, main.card(), cmd.targetSeat());
-            resolver.play(g, r);
-            LAST_PLAYED.put(gameId, new GameStateView.Played(main.card().getName()
-                    + (magic != null ? " + " + magic.card().getName() : ""), seat, targets));
+            applyPlay(g, r, gameId);
             return true;
+        });
+    }
+
+    /** 카드를 내고 화면 가운데 표시용 "마지막으로 낸 카드"를 기록한다. 사람과 봇이 같이 쓴다. */
+    private void applyPlay(GameState g, PlayRequest r, long gameId) throws RuleException {
+        int seat = r.getSeat();
+        CardInstance main = g.hand(seat).stream().filter(c -> c.gameCardId() == r.getMainCardId()).findFirst().orElse(null);
+        CardInstance magic = r.getMagicCardId() == null ? null
+                : g.hand(seat).stream().filter(c -> c.gameCardId() == r.getMagicCardId()).findFirst().orElse(null);
+        List<Integer> targets = main == null ? List.of() : attackTargets(g, seat, main.card(), r.getTargetSeat());
+        resolver.play(g, r);
+        LAST_PLAYED.put(gameId, new GameStateView.Played(main.card().getName()
+                + (magic != null ? " + " + magic.card().getName() : ""), seat, targets));
+    }
+
+    /**
+     * 봇 행동 한 번 (BotService가 부른다). 현재 턴이 봇이면 카드를 내고, 방어 선택을 기다리는 봇이 있으면 고른다.
+     * 사람과 같은 CardEffectResolver 검증을 거친다. 행동했으면 true.
+     */
+    boolean processBotTurn(long gameId) throws GameException, SQLException {
+        return mutate(gameId, null, (g, seat, game) -> {
+            if (g.isFinished()) {
+                return false;
+            }
+            if ("RESPONSE".equals(g.getPhase())) {
+                boolean acted = false;
+                for (int s : new ArrayList<>(g.getResponses().keySet())) {
+                    Response resp = g.getResponses().get(s);
+                    if (!"RESPONSE".equals(g.getPhase()) || resp == null) {
+                        break;
+                    }
+                    if (g.player(s).isBot() && Response.WAITING.equals(resp.getChoice())) {
+                        resolver.respond(g, botStrategy.decideResponse(g, s));
+                        acted = true;
+                    }
+                }
+                return acted;
+            }
+            int current = g.getCurrentSeat();
+            // 마감이 지났으면 시간 초과 처리에 맡긴다
+            if (!g.player(current).isBot() || game.getDeadlineRemainingMs() <= 0) {
+                return false;
+            }
+            BotStrategy.TurnDecision d = botStrategy.decideTurn(g, current);
+            if (d.play() != null) {
+                applyPlay(g, d.play(), gameId);
+                return true;
+            }
+            if (d.discardCardId() != null) {
+                resolver.discardAndPass(g, current, d.discardCardId());
+                return true;
+            }
+            return false;
         });
     }
 

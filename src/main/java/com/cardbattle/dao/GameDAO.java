@@ -129,6 +129,32 @@ public class GameDAO {
         return ids;
     }
 
+    /** 봇이 행동할 수 있는 게임: 현재 턴이 살아 있는 봇이거나, 방어 선택을 기다리는 봇이 있다 */
+    public record BotCandidate(long gameId, String phase, long remainingMs) {
+    }
+
+    public List<BotCandidate> findBotCandidates(Connection conn) throws SQLException {
+        String sql = "SELECT g.game_id, g.phase, "
+                + "GREATEST(0, TIMESTAMPDIFF(MICROSECOND, NOW(3), g.turn_deadline) DIV 1000) AS remaining_ms "
+                + "FROM games g WHERE g.status = 'PLAYING' AND ("
+                + " (g.phase = 'TURN' AND EXISTS (SELECT 1 FROM game_players gp "
+                + "   JOIN room_players rp ON rp.room_player_id = gp.room_player_id "
+                + "   WHERE gp.game_id = g.game_id AND gp.seat_no = g.current_seat AND gp.alive AND rp.is_bot))"
+                + " OR (g.phase = 'RESPONSE' AND EXISTS (SELECT 1 FROM game_responses r "
+                + "   JOIN game_players gp ON gp.game_id = r.game_id AND gp.seat_no = r.seat_no "
+                + "   JOIN room_players rp ON rp.room_player_id = gp.room_player_id "
+                + "   WHERE r.game_id = g.game_id AND r.choice = 'WAITING' AND rp.is_bot))"
+                + ") ORDER BY g.game_id";
+        List<BotCandidate> list = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                list.add(new BotCandidate(rs.getLong(1), rs.getString(2), rs.getLong(3)));
+            }
+        }
+        return list;
+    }
+
     /** 방에서 진행 중인 게임의 id. 없으면 null. */
     public Long findPlayingIdByRoom(Connection conn, long roomId) throws SQLException {
         String sql = "SELECT game_id FROM games WHERE room_id = ? AND status = 'PLAYING' ORDER BY game_id DESC LIMIT 1";
