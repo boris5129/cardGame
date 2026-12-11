@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 rem 테이블 카드 배틀 개발용 실행 파일: 서버(mvn jetty:run)를 켜고 브라우저로 게임을 연다
-rem 필요한 것: Java 17, Maven. MySQL과 Tomcat은 필요 없다
+rem 필요한 것: Java 21, Maven. MySQL과 Tomcat은 필요 없다
 title 카드 배틀 실행
 cd /d "%~dp0"
 
@@ -13,7 +13,7 @@ if not errorlevel 1 goto open
 
 where java >nul 2>nul
 if errorlevel 1 (
-  echo [오류] Java를 찾을 수 없습니다. Java 17을 설치한 뒤 다시 실행해 주세요.
+  echo [오류] Java를 찾을 수 없습니다. Java 21을 설치한 뒤 다시 실행해 주세요.
   pause
   exit /b 1
 )
