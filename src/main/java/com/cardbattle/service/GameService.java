@@ -14,9 +14,11 @@ import com.cardbattle.dao.CardDAO;
 import com.cardbattle.dao.GameCardDAO;
 import com.cardbattle.dao.GameDAO;
 import com.cardbattle.dao.GameLogDAO;
+import com.cardbattle.dao.GameResultDAO;
 import com.cardbattle.dao.GamePlayerDAO;
 import com.cardbattle.dao.RoomDAO;
 import com.cardbattle.dao.RoomPlayerDAO;
+import com.cardbattle.dao.UserDAO;
 import com.cardbattle.dto.CardVO;
 import com.cardbattle.dto.GameCardVO;
 import com.cardbattle.dto.GamePlayerVO;
@@ -57,6 +59,8 @@ public class GameService {
     private final GameLogDAO gameLogDAO = new GameLogDAO();
     private final DeckBuilder deckBuilder = new DeckBuilder();
     private final GameStateStore store = new GameStateStore();
+    private final GameResultDAO gameResultDAO = new GameResultDAO();
+    private final UserDAO userDAO = new UserDAO();
     private final TurnManager turnManager = new TurnManager();
     private final CardEffectResolver resolver = new CardEffectResolver(RANDOM);
     private final BotStrategy botStrategy = new BotStrategy(RANDOM);
@@ -182,6 +186,7 @@ public class GameService {
 
             GameStateView view = new GameStateView();
             view.setGameId(game.getGameId());
+            view.setRoomId(game.getRoomId());
             view.setStateVersion(game.getStateVersion());
             view.setStatus(game.getStatus());
             view.setPhase(game.getPhase());
@@ -402,6 +407,9 @@ public class GameService {
                 return false;
             }
             store.save(conn, loaded, g, turnBefore);
+            if (g.isFinished()) {
+                finishGame(conn, loaded.game().getRoomId(), g);
+            }
             conn.commit();
             return true;
         } catch (GameException | SQLException | RuntimeException e) {
@@ -416,6 +424,21 @@ public class GameService {
             }
             lock.unlock();
         }
+    }
+
+    /**
+     * 게임 종료 처리 (같은 트랜잭션, 5.8·5.11): 사람만 game_results에 순위를 기록하고 users 전적을 갱신한다
+     * (판수 +1, 1등만 승수 +1). 방은 WAITING으로 돌아가 같은 인원이 대기실에 남는다 (5.1).
+     */
+    private void finishGame(Connection conn, long roomId, GameState g) throws SQLException {
+        for (GamePlayerVO p : g.getPlayers()) {
+            if (p.isBot() || p.getUserId() == null || p.getRankNo() == null) {
+                continue;
+            }
+            gameResultDAO.insert(conn, g.getGameId(), p.getUserId(), p.getRankNo());
+            userDAO.addGameRecord(conn, p.getUserId(), p.getRankNo() == 1);
+        }
+        roomDAO.updateStatus(conn, roomId, "WAITING");
     }
 
     // =====================================================================

@@ -60,6 +60,10 @@
         button.primary { background: #e67e22; color: #fff; border: none; border-radius: 4px; }
         button:disabled { opacity: .45; cursor: not-allowed; }
         .finished { background: #2c3e50; color: #fff; padding: 10px; border-radius: 8px; text-align: center; font-size: 18px; }
+        .ranks { width: 100%; border-collapse: collapse; margin: 8px 0; }
+        .ranks th, .ranks td { border-bottom: 1px solid #eee; padding: 5px 6px; text-align: left; font-size: 14px; }
+        .ranks tr.me td { background: #eef5ff; font-weight: bold; }
+        .ranks tr.win td:first-child { color: #e67e22; font-weight: bold; }
     </style>
 </head>
 <body data-ctx="${pageContext.request.contextPath}">
@@ -114,6 +118,22 @@
             <button id="takeBtn">받기</button>
         </div>
         <p class="error" id="respondError"></p>
+    </div>
+</div>
+
+<%-- 결과 화면: 게임이 끝나면 순위표와 [대기실로] [로비로] --%>
+<div class="modal" id="resultModal">
+    <div class="dialog">
+        <h3 id="resultTitle">게임 종료</h3>
+        <table class="ranks">
+            <thead><tr><th>순위</th><th>닉네임</th><th>신</th><th>남은 HP</th></tr></thead>
+            <tbody id="resultRows"></tbody>
+        </table>
+        <div class="btns">
+            <button class="primary" id="toRoomBtn">대기실로</button>
+            <button id="toLobbyBtn">로비로</button>
+        </div>
+        <p class="error" id="resultError"></p>
     </div>
 </div>
 
@@ -191,7 +211,27 @@ function render() {
   renderHand();
   renderLogs();
   renderRespond();
+  renderResult();
   tick();
+}
+
+// ---------- 결과 화면 ----------
+function renderResult() {
+  const s = state;
+  const modal = $('resultModal');
+  if (s.status !== 'FINISHED') { modal.classList.remove('show'); return; }
+  const mine = me();
+  $('resultTitle').textContent = mine.rankNo === 1 ? '승리했습니다!' : '게임 종료 · ' + (mine.rankNo || '-') + '등';
+  const rows = [...s.players].sort((x, y) => (x.rankNo || 99) - (y.rankNo || 99)).map(p => {
+    const tr = el('tr', null, { class: (p.seat === s.mySeat ? 'me' : '') + (p.rankNo === 1 ? ' win' : '') });
+    tr.append(el('td', (p.rankNo || '-') + '등'));
+    tr.append(el('td', p.nickname + (p.isBot ? ' (봇)' : '')));
+    tr.append(el('td', (GODS[p.god] || '') + '의 신'));
+    tr.append(el('td', String(p.hp)));
+    return tr;
+  });
+  $('resultRows').replaceChildren(...rows);
+  modal.classList.add('show');
 }
 
 function renderSeats() {
@@ -426,6 +466,18 @@ $('resetBtn').addEventListener('click', () => {
 });
 $('useGod').addEventListener('change', () => render());
 $('blockBtn').addEventListener('click', () => respond('BLOCK'));
+$('toRoomBtn').addEventListener('click', () => {
+  location.href = ctx + '/room/view?roomId=' + state.roomId;
+});
+// 로비로: 방을 나간 뒤 로비로 간다
+$('toLobbyBtn').addEventListener('click', async () => {
+  try {
+    await api('POST', '/room/leave', { roomId: state.roomId });
+    location.href = ctx + '/lobby';
+  } catch (e) {
+    $('resultError').textContent = e.message;
+  }
+});
 $('takeBtn').addEventListener('click', () => respond('TAKE'));
 
 poll();

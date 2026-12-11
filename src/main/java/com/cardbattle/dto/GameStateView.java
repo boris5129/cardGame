@@ -10,6 +10,7 @@ import java.util.List;
 public class GameStateView {
 
     private long gameId;
+    private long roomId;
     private long stateVersion;
     private String status;
     private String phase;
@@ -107,6 +108,8 @@ public class GameStateView {
     }
 
     public long getGameId() { return gameId; }
+    public long getRoomId() { return roomId; }
+    public void setRoomId(long roomId) { this.roomId = roomId; }
     public void setGameId(long gameId) { this.gameId = gameId; }
     public long getStateVersion() { return stateVersion; }
     public void setStateVersion(long stateVersion) { this.stateVersion = stateVersion; }

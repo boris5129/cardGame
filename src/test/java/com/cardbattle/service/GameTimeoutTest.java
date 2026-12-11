@@ -46,6 +46,7 @@ class GameTimeoutTest {
     @BeforeEach
     void clean() throws Exception {
         try (Connection conn = DBUtil.getConnection()) {
+            exec(conn, "DELETE FROM game_results");   // 끝난 게임의 전적 기록(11단계)이 games를 참조한다
             exec(conn, "DELETE FROM games");
             exec(conn, "DELETE FROM rooms");
         }

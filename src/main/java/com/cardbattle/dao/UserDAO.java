@@ -47,4 +47,14 @@ public class UserDAO {
         u.setCreatedAt(created == null ? null : created.toLocalDateTime());
         return u;
     }
+
+    /** 전적 갱신: 판수 +1, 1등이면 승수 +1 (5.11) */
+    public void addGameRecord(Connection conn, long userId, boolean win) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "UPDATE users SET total_games = total_games + 1, wins = wins + ? WHERE user_id = ?")) {
+            ps.setInt(1, win ? 1 : 0);
+            ps.setLong(2, userId);
+            ps.executeUpdate();
+        }
+    }
 }

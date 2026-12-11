@@ -97,6 +97,7 @@ public class GameServlet extends HttpServlet {
     private String stateJson(GameStateView s) {
         StringBuilder sb = new StringBuilder("{");
         sb.append("\"gameId\":").append(s.getGameId())
+          .append(",\"roomId\":").append(s.getRoomId())
           .append(",\"stateVersion\":").append(s.getStateVersion())
           .append(",\"status\":").append(JsonUtil.quote(s.getStatus()))
           .append(",\"phase\":").append(JsonUtil.quote(s.getPhase()))
